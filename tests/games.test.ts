@@ -195,10 +195,37 @@ test('Draw and Guess hides the prompt, checks stroke bounds, and handles a corre
   assert.equal(s.lines.length, 0)
   assert(act(l, r.players[0], { ...ctx, type: 'chat', text: s.word }, 200).notice)
   act(l, r.players[1], { ...ctx, type: 'chat', text: s.word.toUpperCase() + '!' }, 210)
+  assert.equal(s.reveal, true)
+  assert.equal(s.points, 160)
+  const word = s.word
+  assert(!play(s, 0, { line }, 211))
+  assert(sweep(l, s.until))
+  assert.equal(s.turn, 1)
+  assert.notEqual(s.word, word)
+  assert(!play(s, 0, { line }, 5000))
+  assert(play(s, 1, { line }, 5000))
+  assert(!play(s, 1, { hint: true }, 5000))
+  assert(play(s, 0, { hint: true }, 5000))
+  const clue = visibleState(s, 0)
+  assert(clue.kind === 'draw')
+  assert.equal(clue.word, s.word[0] + '_'.repeat(s.word.length - 1))
+  assert(!play(s, 1, { swapWord: true }, 5000))
+  act(l, r.players[0], { ...ctx, type: 'chat', text: s.word }, 5210)
   assert.equal(s.result?.winner, 'both')
+  assert.equal(s.points, 299)
   const timeout = createGame('draw', 10)
-  tick(timeout, 90010)
+  assert(timeout.kind === 'draw')
+  const initial = timeout.word
+  assert(play(timeout, 0, { swapWord: true }, 20))
+  assert.notEqual(initial, timeout.word)
+  assert(!play(timeout, 0, { swapWord: true }, 30))
+  tick(timeout, 60010)
+  assert(timeout.reveal)
+  tick(timeout, 64010)
+  assert.equal(timeout.turn, 1)
+  tick(timeout, 124010)
   assert.equal(timeout.result?.winner, 'none')
+  assert.equal(timeout.points, 0)
 })
 
 test('Typing Race uses server time and measures only the exact prefix', () => {
@@ -269,4 +296,43 @@ test('Reconnect restores a seat during grace, then expires and removes abandoned
   sweep(l, 39000)
   assert.equal(Object.keys(l.rooms).length, 0)
   assert.equal(Object.keys(l.players).length, 0)
+})
+
+test('Accept any game is reversible and respects blocks and game preferences', () => {
+  const l = empty()
+  for (const id of ['a', 'b', 'c']) connect(l, id, id, 100)
+  act(l, 'a', { type: 'join', game: 'tic' }, 100)
+  act(l, 'a', { type: 'flex', accept: true }, 101)
+  act(l, 'a', { type: 'flex', accept: false }, 102)
+  act(l, 'b', { type: 'join', game: 'chess' }, 103)
+  assert.equal(view(l, 'a', 103).room, undefined)
+  l.blocks.b = ['a']
+  act(l, 'a', { type: 'flex', accept: true }, 104)
+  assert.equal(view(l, 'a', 104).flexible, true)
+  assert.equal(counts(l, 104).waiting.tic, 1)
+  act(l, 'c', { type: 'join', game: 'dots' }, 105)
+  assert.equal(view(l, 'a', 105).room?.game, 'dots')
+  assert.equal(view(l, 'b', 105).queue, 'chess')
+  assert.equal(counts(l, 105).active.dots, 2)
+  assert.equal(counts(l, 105).waiting.tic, 0)
+})
+
+test('Wait estimate uses a recent per-queue median, stays hidden below ten samples and expires', () => {
+  const l = empty()
+  for (let i = 0; i < 10; i++) {
+    const a = 'a' + i,
+      b = 'b' + i
+    connect(l, a, a, 100)
+    act(l, a, { type: 'join', game: 'tic' }, 100)
+    assert.equal(view(l, a, 100).typicalWait, undefined)
+    const t = i === 9 ? 30100 : 8100
+    connect(l, b, b, t)
+    act(l, b, { type: 'join', game: 'tic' }, t)
+  }
+  connect(l, 'last', 'last', 30200)
+  act(l, 'last', { type: 'join', game: 'tic' }, 30200)
+  assert.equal(view(l, 'last', 30200).typicalWait, 8)
+  assert.equal(view(l, 'last', 2000000).typicalWait, undefined)
+  act(l, 'last', { type: 'flex', accept: true }, 30201)
+  assert.equal(view(l, 'last', 30201).typicalWait, undefined)
 })

@@ -1,6 +1,6 @@
 import { Chess } from 'chess.js'
 import { boxEdges, other, palette } from '../play/catalog.ts'
-import type { Game, State, Side, Line, Pair, Grid, Move } from '../play/catalog.ts'
+import type { Game, State, Side, Line, Pair, Grid, Move, Draw } from '../play/catalog.ts'
 
 const words =
   'apple rocket anchor banana flower cactus guitar umbrella camera castle key mouse pencil balloon butterfly snake clock fish robot pizza cupcake snowman mountain bicycle rainbow elephant turtle dolphin octopus tent mushroom whale tree bird crown scissors football pineapple volcano watermelon sunglasses candle ladder train star shark frog spoon carrot spider dragon house cloud helicopter window'.split(
@@ -59,7 +59,16 @@ export function createGame(game: Game, now: number): State {
     case 'type':
       return { kind: game, turn: 0, passage: pick(texts), progress: [0, 0], start: now + 4000 }
     case 'draw':
-      return { kind: game, turn: 0, word: pick(words), lines: [], until: now + 90000 }
+      return {
+        kind: game,
+        turn: 0,
+        word: pick(words),
+        lines: [],
+        until: now + 60000,
+        points: 0,
+        hints: 0,
+        swapped: false,
+      }
   }
 }
 
@@ -69,7 +78,13 @@ export function visibleState(s: State, me: Side): State {
     case 'chess':
       return { ...s, history: [] }
     case 'draw':
-      return me === 0 || s.result ? s : { ...s, word: '_'.repeat(s.word.length) }
+      if (me === s.turn || s.result || s.reveal) return s
+      return {
+        ...s,
+        word: Array.from(s.word, (letter, i) =>
+          (s.hints >= 1 && i === 0) || (s.hints >= 2 && i === s.word.length - 1) ? letter : '_',
+        ).join(''),
+      }
     case 'rps': {
       const picks: Pair<number | null> = [...s.picks]
       picks[other(me)] = picks[other(me)] === null ? null : -1
@@ -123,9 +138,42 @@ function validLine(line: Line) {
   )
 }
 
+export function finishSketch(s: Draw, now: number, solved: boolean) {
+  if (s.reveal || s.result) return
+  const earned = solved ? 100 + Math.max(0, Math.ceil((s.until - now) / 1000)) - 20 * s.hints : 0
+  s.points += earned
+  if (!s.first) {
+    s.first = { word: s.word, earned }
+    s.reveal = true
+    s.until = now + 4000
+    return
+  }
+  const solvedCount = Number(!!s.first.earned) + Number(solved)
+  s.result = {
+    winner: solvedCount === 2 ? 'both' : 'none',
+    detail:
+      solvedCount +
+      ' of 2 solved · ' +
+      s.points +
+      ' points. ' +
+      s.first.word +
+      ' & ' +
+      s.word +
+      '.',
+  }
+}
 export function tick(s: State, now: number) {
-  if (s.kind === 'draw' && !s.result && now >= s.until)
-    s.result = { winner: 'none', detail: 'Time is up. The word was ' + s.word + '.' }
+  if (s.kind !== 'draw' || s.result || now < s.until) return false
+  if (s.reveal) {
+    s.turn = 1
+    s.word = pick(words.filter((w) => w !== s.first?.word))
+    s.lines = []
+    s.hints = 0
+    s.swapped = false
+    delete s.reveal
+    s.until = now + 60000
+  } else finishSketch(s, now, false)
+  return true
 }
 
 export function play(s: State, me: Side, m: Move, now: number): boolean {
@@ -244,7 +292,18 @@ export function play(s: State, me: Side, m: Move, now: number): boolean {
       return true
     }
     case 'draw': {
-      if (me !== 0) return false
+      if (s.reveal) return false
+      if (me !== s.turn) {
+        if (!('hint' in m) || m.hint !== true || s.hints >= Math.min(2, s.word.length - 2))
+          return false
+        s.hints++
+        return true
+      }
+      if ('swapWord' in m && m.swapWord === true && !s.lines.length && !s.hints && !s.swapped) {
+        s.word = pick(words.filter((w) => w !== s.word && w !== s.first?.word))
+        s.swapped = true
+        return true
+      }
       if ('clear' in m && m.clear === true) {
         s.lines = []
         return true

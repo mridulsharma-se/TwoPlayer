@@ -1,9 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 62 50">
- <g stroke="#39291f" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round">
- <g transform="rotate(-11 21 19)">
- <rect x="3" y="5" width="35" height="30" rx="10" fill="#ffcd42"/>
- <path d="M13 16v4m12-4v4m-10 5q4 4 8 0" fill="none"/></g>
- <g transform="rotate(9 41 31)">
- <rect x="25" y="15" width="34" height="30" rx="10" fill="#ffaaca"/>
- <path d="M35 26v4m13-4v4m-10 5q4 4 8 0" fill="none"/></g></g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 26" role="img" aria-label="TwoPlayers">
+  <defs>
+    <g id="buddy">
+      <path stroke="#181344" stroke-width="1.4" stroke-linejoin="round" d="M1 14V9H3V7H5V4H3V1H6V3H7V5H13V3H14V1H17V4H15V7H17V9H19V14H16V17H13V15H7V17H4V14Z"/>
+      <path fill="#181344" d="M7 8h2v4H7zm5 0h2v4h-2z"/>
+    </g>
+  </defs>
+  <use href="#buddy" fill="#ab70ff"/>
+  <use href="#buddy" x="12" y="8" fill="#51f3bb"/>
 </svg>

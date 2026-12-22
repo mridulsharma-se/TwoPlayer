@@ -1,6 +1,6 @@
 import { ids, isGame, other, reasons } from '../play/catalog.ts'
 import type { Command, Counts, Game, Message, Pair, Side, State, View } from '../play/catalog.ts'
-import { createGame, pick, play, tick, visibleState } from './games.ts'
+import { createGame, finishSketch, pick, play, tick, visibleState } from './games.ts'
 
 type Player = {
   device: string
@@ -9,6 +9,8 @@ type Player = {
   managed?: boolean
   offline?: number
   queue?: Game
+  flexible?: boolean
+  since?: number
   room?: string
   avoid?: string
   chats: number[]
@@ -31,6 +33,7 @@ type Room = {
   left: boolean
 }
 export type Arena = {
+  waits?: Partial<Record<Game | 'any', { at: number; seconds: number }[]>>
   players: Record<string, Player>
   rooms: Record<string, Room>
   blocks: Record<string, string[]>
@@ -75,6 +78,8 @@ export function leave(l: Arena, id: string) {
   }
   delete p.room
   delete p.queue
+  delete p.flexible
+  delete p.since
   p.typingUntil = 0
 }
 
@@ -89,8 +94,7 @@ export function sweep(l: Arena, now: number) {
   }
   for (const r of Object.values(l.rooms)) {
     if (!r.left && !r.state.result) {
-      tick(r.state, now)
-      changed ||= !!r.state.result
+      if (tick(r.state, now)) changed = true
     }
   }
   return changed
@@ -114,6 +118,17 @@ export function counts(l: Arena, now: number): Counts {
 export function view(l: Arena, id: string, now: number, totals = counts(l, now)): View {
   const p = l.players[id]
   const v: View = { ...totals, queue: p?.queue, now }
+  if (p?.queue) {
+    v.flexible = !!p.flexible
+    const samples = l.waits?.[p.flexible ? 'any' : p.queue]
+      ?.filter((x) => now - x.at < 1800000)
+      .map((x) => x.seconds)
+      .sort((a, b) => a - b)
+    if (samples && samples.length >= 10) {
+      const mid = Math.floor(samples.length / 2)
+      v.typicalWait = Math.round((samples[mid] + samples[Math.floor((samples.length - 1) / 2)]) / 2)
+    }
+  }
   if (p?.room) {
     const r = l.rooms[p.room],
       me = r.players[0] === id ? 0 : 1,
@@ -139,14 +154,32 @@ export function view(l: Arena, id: string, now: number, totals = counts(l, now))
 
 function match(l: Arena, id: string, now: number) {
   const p = l.players[id],
-    game = p.queue
-  if (!game || !online(p, now)) return
+    preferred = p.queue
+  if (!preferred || !online(p, now)) return
   const options = Object.keys(l.players).filter((key) => {
     const b = l.players[key]
-    return key !== id && b.queue === game && online(b, now) && common(p, b, l.blocks)
+    return (
+      key !== id &&
+      !!b.queue &&
+      (b.queue === preferred || p.flexible || b.flexible) &&
+      online(b, now) &&
+      common(p, b, l.blocks)
+    )
   })
   if (!options.length) return
   const opponent = pick(options)
+  const peer = l.players[opponent]
+  const game = p.flexible ? peer.queue! : preferred
+  // One observation per match: the player who was already waiting.
+  // Never record identities or count the arriving player's instant match.
+  const earlier = (p.since ?? now) < (peer.since ?? now) ? p : peer
+  if (earlier.since !== undefined && !earlier.offline) {
+    const history = (l.waits ??= {})
+    const key = earlier.flexible ? 'any' : earlier.queue!
+    const samples = (history[key] ??= [])
+    samples.push({ at: now, seconds: Math.max(0, (now - earlier.since) / 1000) })
+    if (samples.length > 60) samples.shift()
+  }
   const players: Pair<string> = Math.random() < 0.5 ? [id, opponent] : [opponent, id]
   const names: Pair<string> = [nickname(), nickname()]
   if (names[0] === names[1]) names[1] = 'Mochi Cat'
@@ -167,6 +200,8 @@ function match(l: Arena, id: string, now: number) {
   for (const key of players) {
     const player = l.players[key]
     delete player.queue
+    delete player.since
+    delete player.flexible
     delete player.avoid
     player.room = roomId
     player.recent = []
@@ -230,7 +265,10 @@ export function connect(l: Arena, id: string, device: string, now: number) {
   p.seen = now
   const wasAway = !!p.offline
   delete p.offline
-  if (wasAway && p.queue) match(l, id, now)
+  if (wasAway && p.queue) {
+    p.since = now
+    match(l, id, now)
+  }
   return p
 }
 
@@ -242,12 +280,23 @@ export function act(l: Arena, id: string, cmd: Command, now: number): Effects {
     if (p.queue || (p.room && !cmd.room)) leave(l, id)
     return {}
   }
+  if (cmd.type === 'flex') {
+    if (!p.queue || typeof cmd.accept !== 'boolean' || !!p.flexible === cmd.accept) return {}
+    if (!allowed(p.joins, now, 12, 30000))
+      return { notice: 'Too many searches. Try again in a moment.' }
+    p.flexible = cmd.accept
+    p.since = now
+    match(l, id, now)
+    return {}
+  }
   if (cmd.type === 'join') {
     if (p.room || !isGame(cmd.game) || p.queue === cmd.game) return {}
     if (!allowed(p.joins, now, 12, 30000))
       return { notice: 'Too many searches. Try again in a moment.' }
     delete p.avoid
     p.queue = cmd.game
+    p.since = now
+    delete p.flexible
     match(l, id, now)
     return {}
   }
@@ -263,6 +312,7 @@ export function act(l: Arena, id: string, cmd: Command, now: number): Effects {
     if (cmd.type === 'next') {
       p.avoid = target
       p.queue = r.game
+      p.since = now
       match(l, id, now)
     }
     return {}
@@ -303,13 +353,19 @@ export function act(l: Arena, id: string, cmd: Command, now: number): Effects {
     if (!text)
       return { notice: 'Keep chat friendly. Avoid links, contact details and abusive language.' }
     const normalized = text.toLowerCase()
-    if (p.recent.includes(normalized)) return { notice: 'You’ve already sent that message.' }
     const s = r.state
-    if (s.kind === 'draw' && !s.result) {
-      if (me === 0 && normalized.includes(s.word))
+    const answer =
+      s.kind === 'draw' &&
+      !s.result &&
+      !s.reveal &&
+      me !== s.turn &&
+      normalized.replace(/[^a-z]/g, '') === s.word
+    if (!answer && p.recent.includes(normalized))
+      return { notice: 'You’ve already sent that message.' }
+    if (s.kind === 'draw' && !s.result && !s.reveal) {
+      if (me === s.turn && normalized.replace(/[^a-z]/g, '').includes(s.word))
         return { notice: 'Keep the word secret and draw a clue!' }
-      if (me === 1 && normalized.replace(/[^a-z]/g, '') === s.word)
-        s.result = { winner: 'both', detail: 'The word was ' + s.word + '!' }
+      if (answer) finishSketch(s, now, true)
     }
     p.typingUntil = 0
     p.recent = [...p.recent.slice(-2), normalized]

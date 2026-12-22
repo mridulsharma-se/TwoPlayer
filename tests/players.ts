@@ -42,6 +42,14 @@ export async function exerciseGames(origin: string) {
   let a = client(origin)
   const b = client(origin)
   await Promise.all([a, b].map((c) => c.wait((x) => x.online === 3)))
+  a.push({ type: 'join', game: 'chess' })
+  b.push({ type: 'join', game: 'tic' })
+  await a.wait((v) => v.queue === 'chess')
+  await b.wait((v) => v.queue === 'tic')
+  b.push({ type: 'flex', accept: true })
+  await Promise.all([a, b].map((c) => c.wait((v) => v.room?.game === 'chess')))
+  for (const c of [a, b]) c.push({ type: 'leave' })
+  await Promise.all([a, b].map((c) => c.wait((v) => !v.room && !v.queue)))
   for (const game of ids) {
     a.push({ type: 'join', game })
     await stranger.wait((x) => x.waiting[game] === 1)
@@ -130,6 +138,28 @@ export async function exerciseGames(origin: string) {
       await second.wait(
         (v) =>
           v.room?.state.kind === 'draw' && 'offset' in v.room.state && v.room.state.offset === 1,
+      )
+      const artist = first.events.at(-1)?.room?.state
+      assert(artist?.kind === 'draw')
+      second.push({ type: 'chat', text: artist.word })
+      await second.wait((v) => v.room?.state.kind === 'draw' && !!v.room.state.reveal)
+      await new Promise((resolve) => setTimeout(resolve, 4200))
+      const next = await second.wait((v) => v.room?.state.turn === 1)
+      const nextPrompt = next.room!.state
+      assert(nextPrompt.kind === 'draw')
+      assert.notEqual(artist.word, nextPrompt.word)
+      assert.equal(nextPrompt.lines.length, 0)
+      await first.wait(
+        (v) =>
+          v.room?.state.kind === 'draw' &&
+          v.room.state.turn === 1 &&
+          /^_+$/.test(v.room.state.word),
+      )
+      first.push({ type: 'move', move: { hint: true } })
+      await first.wait((v) => v.room?.state.kind === 'draw' && v.room.state.hints === 1)
+      first.push({ type: 'chat', text: nextPrompt.word })
+      await Promise.all(
+        [first, second].map((c) => c.wait((v) => v.room?.state.result?.winner === 'both')),
       )
     }
     a.push({ type: 'leave' })

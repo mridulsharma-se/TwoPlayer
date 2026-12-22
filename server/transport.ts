@@ -8,7 +8,7 @@ export function encoder<T extends object>() {
   return (socket: T, screen: View) => {
     const r = screen.room
     if (r?.state.kind === 'draw') {
-      const round = r.id + '/' + r.round
+      const round = r.id + '/' + r.round + '/' + r.state.turn
       const prev = cursors.get(socket)
       const n = r.state.lines.length
       if (prev && prev.round === round && prev.n > 0 && n >= prev.n) {

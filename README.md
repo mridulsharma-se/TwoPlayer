@@ -14,7 +14,7 @@ Use **Cloudflare Workers** for the entire app. The Worker serves the frontend, a
 
 | Setting | Value |
 | --- | --- |
-| Worker name | `twoplayers` (must match `wrangler.jsonc`) |
+| Worker name | `twoplayer` (must match `wrangler.jsonc`) |
 | Production branch | `main` |
 | Root directory | Repository root |
 | Build command | `npm run build` |
@@ -73,7 +73,7 @@ Open [localhost:3000](http://localhost:3000) in two tabs. Choose the same game i
 | Tic-Tac-Toe | Three marks across, down or diagonally |
 | Connect Four | Drop colored discs into seven columns and line up four |
 | Rock Paper Scissors | Simultaneous hidden choices, first to two wins |
-| Draw and Guess | Draw the prompt and solve it together in chat within 90 seconds |
+| Draw and Guess | Take turns drawing and guessing two words in 60 seconds each. Solve both to win. Letter hints reduce your shared score. |
 | Typing Race | Match the passage exactly after the countdown |
 | Battleship | Shuffle a fleet of three ships on a 7×7 grid and take turns firing |
 | Dots and Boxes | Complete squares on a 5×5 dot grid and earn another turn |
@@ -117,3 +117,11 @@ The browser holds random session and device keys. The server hashes them and use
 On Cloudflare, open **Durable Objects → GameLobby → [Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/)**, choose the object by name `main`, and inspect the `reports` table. For the Node server, use `npm run reports` and restrict access to the data volume.
 
 Reports are for operator review. There is no public admin endpoint or automatic account ban. Set an appropriate retention and removal process before accepting public traffic. The text filter covers common abuse, links and contact details, with duplicate and rate limits. It cannot catch every abusive message or moderate freehand drawings. Never share personal details in chat.
+
+## Matchmaking and local stats
+
+Players can opt into **Accept any game** from the waiting screen. They stay counted once under their original game until matched. A fixed choice always takes priority over the flexible player's preference. Turning the option off restores the original filter. Blocks and previous-opponent exclusions apply to either mode. Pixel Catch and randomized prompts run locally and stop when a room opens.
+
+Typical wait is the median of up to 60 recent completed searches, using the earlier player's wait in each match. It appears only with at least 10 samples in the last 30 minutes for that game or the flexible queue. It excludes cancelled searches and is an estimate, not a countdown. Samples live in memory and reset on lobby restart or hibernation.
+
+My stats uses local storage on this browser. Each new room counts as an encounter, even if the same stranger returns in a later room. Completed rounds count towards favourite game and win rate. A shared Draw and Guess win counts for both players. A non-win ends a streak. Time counts while the tab is visible and both players are connected in an unfinished game. The last 64 random room IDs and round counters prevent duplicate results on reconnect. Stats contain no messages or opponent names.

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Ban,
+  ChartNoAxesColumn,
   CircleHelp,
   Flag,
   Gamepad2,
@@ -27,11 +28,23 @@ import {
 } from 'lucide-react'
 import { catalog, ids, other, reasons } from './catalog'
 import type { Action, Game, RoomView, View } from './catalog'
-import { chime, useArena } from './useArena'
+import { useStats, StatsPanel } from './Stats'
+import { Buddies, Seats, Confetti, WaitingExtras } from './Arcade'
+import { chime, enableSound, playMove } from './sounds'
+import { useArena } from './useArena'
 import { Board } from './Board'
 
 type DialogKind =
-  'help' | 'privacy' | 'safety' | 'rules' | 'leave' | 'block' | 'report' | 'resign' | 'next'
+  | 'stats'
+  | 'help'
+  | 'privacy'
+  | 'safety'
+  | 'rules'
+  | 'leave'
+  | 'block'
+  | 'report'
+  | 'resign'
+  | 'next'
 type Show = (name: DialogKind) => void
 type Send = (a: Action) => void
 function Modal({
@@ -107,27 +120,9 @@ function Home({ view, choose, show }: { view?: View; choose: (g: Game) => void; 
     <main className="home">
       <section className="intro">
         <h1>
-          <svg className="rays" viewBox="0 0 52 54" aria-hidden="true">
-            <path d="M35 22 26 5M23 31 5 24M23 43 8 47" />
-          </svg>
-          Play with a{' '}
-          <span>
-            stranger.
-            <svg
-              className="swash"
-              viewBox="0 0 246 19"
-              preserveAspectRatio="none"
-              aria-hidden="true"
-            >
-              <path d="M6 14Q95 -4 238 11" />
-            </svg>
-          </span>
-          <svg className="stars" viewBox="0 0 56 58" aria-hidden="true">
-            <path d="M23 3q2 15 17 18-15 3-17 18Q20 24 6 21 21 18 23 3Z" />
-            <path d="M43 31q1 9 10 11-9 2-10 12-2-10-11-12 9-2 11-11Z" />
-          </svg>
+          Find your <span>player two.</span>
         </h1>
-        <p>Pick a game, get matched, and chat as you play.</p>
+        <p>Pick a game. Match with a stranger. Chat as you play.</p>
       </section>
       <section className="games" aria-label="Choose a game">
         {ids.map((g) => {
@@ -159,6 +154,10 @@ function Home({ view, choose, show }: { view?: View; choose: (g: Game) => void; 
           <Shuffle />
           Surprise me
         </button>
+        <button className="secondary stats-button" onClick={() => show('stats')}>
+          <ChartNoAxesColumn />
+          My stats
+        </button>
       </div>
       <footer>
         <button onClick={() => show('help')}>
@@ -179,7 +178,19 @@ function Home({ view, choose, show }: { view?: View; choose: (g: Game) => void; 
     </main>
   )
 }
-function Waiting({ game, cancel, active }: { game: Game; cancel: () => void; active: number }) {
+function Waiting({
+  game,
+  cancel,
+  active,
+  view,
+  send,
+}: {
+  view?: View
+  send: Send
+  game: Game
+  cancel: () => void
+  active: number
+}) {
   const [seconds, set] = useState(0)
   useEffect(() => {
     const t = setInterval(() => set((n) => n + 1), 1000)
@@ -188,32 +199,46 @@ function Waiting({ game, cancel, active }: { game: Game; cancel: () => void; act
   return (
     <main className="waiting">
       <div className={'wait-card panel ' + game}>
-        <div className="beacon">
+        <div className="match-title">
           <img src={'/games/' + game + '.webp'} alt="" />
+          <h2>{view?.flexible ? 'Any game' : catalog[game].name}</h2>
         </div>
-        <h2>{catalog[game].name}</h2>
+        <Seats />
         <p role="status" className="searching">
-          Finding an opponent<span>.</span>
+          {view?.queue ? 'Finding an opponent' : 'Connecting'}
+          <span>.</span>
           <span>.</span>
           <span>.</span>
         </p>
         <div className="meta">
           <span className="dot" />
-          {active} active {active === 1 ? 'player' : 'players'} · {Math.floor(seconds / 60)}:
-          {String(seconds % 60).padStart(2, '0')}
+          {view?.flexible
+            ? 'All 8 games'
+            : active + ' active ' + (active === 1 ? 'player' : 'players')}{' '}
+          · {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
         </div>
-        {seconds >= 12 && (
-          <p className="wait-more">
-            {active === 1
-              ? 'You’re first in line. We’ll start when another player joins.'
-              : 'Waiting for an available opponent. We’ll start as soon as you match.'}
-          </p>
+        {view?.typicalWait !== undefined && (
+          <small className="estimate">
+            Typical wait · {view.typicalWait < 5 ? 'under 5s' : 'about ' + view.typicalWait + 's'}
+          </small>
         )}
-        <button onClick={cancel} className="secondary">
-          Cancel search
-        </button>
+        <div className="search-controls">
+          <label>
+            <input
+              type="checkbox"
+              checked={!!view?.flexible}
+              disabled={!view?.queue}
+              onChange={(e) => send({ type: 'flex', accept: e.target.checked })}
+            />
+            Accept any game
+          </label>
+          <button onClick={cancel} className="secondary">
+            Cancel search
+          </button>
+        </div>
+        <WaitingExtras />
         <details className="wait-rules">
-          <summary>How to play</summary>
+          <summary>How to play {catalog[game].name}</summary>
           <p>{catalog[game].rules}</p>
         </details>
       </div>
@@ -221,7 +246,17 @@ function Waiting({ game, cancel, active }: { game: Game; cancel: () => void; act
   )
 }
 const smiles = ['👋', '😂', '👏', '🤔', '😅', '🙌', '🤝', '🎉', '😎', '❤️', '😮', '👍']
-function Chat({ r, send, show }: { r: RoomView; send: Send; show: Show }) {
+function Chat({
+  r,
+  send,
+  show,
+  visible,
+}: {
+  visible: boolean
+  r: RoomView
+  send: Send
+  show: Show
+}) {
   const [input, set] = useState('')
   const [emojis, showEmojis] = useState(false)
   const log = useRef<HTMLDivElement>(null)
@@ -230,8 +265,9 @@ function Chat({ r, send, show }: { r: RoomView; send: Send; show: Show }) {
   const last = r.messages.at(-1)
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight
-  }, [last?.at, r.left, r.typing])
-  const guess = r.game === 'draw' && r.me === 1 && !r.state.result
+  }, [last?.at, r.left, r.typing, visible])
+  const guess =
+    r.state.kind === 'draw' && r.me !== r.state.turn && !r.state.reveal && !r.state.result
   return (
     <aside className="panel chat" aria-label="Chat panel">
       <div className="row between chathead">
@@ -259,7 +295,16 @@ function Chat({ r, send, show }: { r: RoomView; send: Send; show: Show }) {
         ) : !r.present ? (
           <p className="match-text">Your opponent is reconnecting…</p>
         ) : (
-          r.typing && <small className="typing">{r.names[other(r.me)]} is typing…</small>
+          r.typing && (
+            <small className="typing">
+              {r.names[other(r.me)]} is typing
+              <span aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+            </small>
+          )
         )}
       </div>
       <form
@@ -293,6 +338,7 @@ function Chat({ r, send, show }: { r: RoomView; send: Send; show: Show }) {
         )}
         <input
           autoComplete="off"
+          enterKeyHint="send"
           aria-label="Chat message"
           ref={field}
           placeholder={r.left ? 'Chat ended' : guess ? 'Type a guess…' : 'Type a message…'}
@@ -343,7 +389,46 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
   const { me, state } = r,
     opp = other(me),
     result = state.result
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 840px)').matches)
+  const [chat, setChat] = useState(false)
+  const [readAt, setReadAt] = useState(0)
+  const switcher = useRef<HTMLDivElement>(null)
+  const latest = r.messages.at(-1)?.at ?? 0
+  const unread = r.messages.filter((m) => m.from !== me && m.at > readAt).length
+  const guessing = state.kind === 'draw' && me !== state.turn && !state.reveal && !result && !r.left
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 840px)')
+    const update = () => setCompact(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  useEffect(() => {
+    if (!compact || chat) setReadAt(latest)
+  }, [latest, compact, chat])
+  const sketchTurn = state.kind === 'draw' ? (state.reveal ? 'reveal' : state.turn) : undefined
+  useEffect(() => setChat(false), [r.round, sketchTurn])
+  const recent = r.messages.at(-1)
+  useEffect(() => {
+    if (!compact) return
+    const viewport = window.visualViewport
+    const resize = () => {
+      const height = viewport?.height ?? window.innerHeight
+      switcher.current?.parentElement?.style.setProperty('--visible-height', height + 'px')
+      const field = document.activeElement
+      if (field?.matches('.composer input, .race textarea, .sketch-answer input')) {
+        field.scrollIntoView({ block: 'nearest' })
+      }
+    }
+    resize()
+    viewport?.addEventListener('resize', resize)
+    return () => viewport?.removeEventListener('resize', resize)
+  }, [compact])
+  function selectChat(open: boolean) {
+    setChat(open)
+    requestAnimationFrame(() => switcher.current?.scrollIntoView({ block: 'start' }))
+  }
   const next = () => (result || r.left ? send({ type: 'next' }) : show('next'))
+  const needsPick = state.kind === 'rps' && state.picks[me] === null && !result && !r.left
   const ownTurn =
     !result &&
     !r.left &&
@@ -352,6 +437,7 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
     (state.kind !== 'ships' || state.ready.every(Boolean))
   return (
     <main className="room">
+      {(result?.winner === me || result?.winner === 'both') && <Confetti key={r.round} />}
       <div className="room-bar row between">
         <div className="row">
           <h1>{catalog[r.game].name}</h1>
@@ -367,7 +453,34 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
           {r.left ? 'All games' : 'Disconnect'}
         </button>
       </div>
-      <div className="room-content">
+      {compact && (
+        <div ref={switcher} className="room-switch" role="group" aria-label="Room view">
+          <button
+            className={chat && needsPick ? 'pick-needed' : undefined}
+            aria-pressed={!chat}
+            onClick={() => selectChat(false)}
+          >
+            <Gamepad2 size={19} />
+            {chat && (result || r.left)
+              ? 'Result'
+              : chat && needsPick
+                ? 'Your move'
+                : chat && ownTurn
+                  ? 'Your turn'
+                  : 'Game'}
+          </button>
+          <button aria-pressed={chat} onClick={() => selectChat(true)}>
+            <MessageCircle size={17} />
+            {guessing ? 'Guess & chat' : 'Chat'}
+            {!chat && unread > 0 && <b aria-label={unread + ' unread'}>{unread}</b>}
+          </button>
+        </div>
+      )}
+      <div
+        className={
+          'room-content' + (compact && chat ? ' chatting' : '') + (guessing ? ' guessing' : '')
+        }
+      >
         <section className="panel table">
           <div className="players">
             {[me, opp].map((side, i) => (
@@ -398,7 +511,7 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
                                 ? 'Yellow'
                                 : 'Red'
                               : state.kind === 'draw'
-                                ? side
+                                ? side !== state.turn
                                   ? 'Guesser'
                                   : 'Artist'
                                 : state.kind === 'rps' || state.kind === 'dots'
@@ -418,6 +531,17 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
           </div>
           {(r.left || result) && (
             <div className="result" role="status">
+              <Buddies
+                mood={
+                  r.left
+                    ? 'wave'
+                    : result?.winner === me || result?.winner === 'both'
+                      ? 'win'
+                      : result?.winner === 'tie'
+                        ? 'tie'
+                        : 'loss'
+                }
+              />
               <strong>
                 {result && <Trophy size={20} />}
                 {result
@@ -462,6 +586,12 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
             <div className="board-space">
               <Board
                 key={r.round}
+                guess={(text) => send({ type: 'chat', text })}
+                latest={
+                  state.kind === 'draw' && recent && recent.at >= state.until - 60000
+                    ? (recent.from === me ? 'You: ' : r.names[recent.from] + ': ') + recent.text
+                    : undefined
+                }
                 state={state}
                 me={me}
                 move={(move) => send({ type: 'move', move })}
@@ -483,7 +613,7 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
             </div>
           )}
         </section>
-        <Chat r={r} send={send} show={show} />
+        <Chat visible={!compact || chat} r={r} send={send} show={show} />
       </div>
     </main>
   )
@@ -497,13 +627,16 @@ export default function App() {
   const [reason, select] = useState(reasons[0])
   const r = view?.room,
     queue = view?.queue
+  useStats(r, online)
   const last = r?.messages.at(-1)
   const was = useRef<RoomView | undefined>(undefined)
   const [choice, setChoice] = useState<Game>()
   useEffect(() => {
     try {
       setDark(localStorage.getItem('tp.theme') === 'dark')
-      setSound(localStorage.getItem('tp.sound') !== 'off')
+      const audible = localStorage.getItem('tp.sound') !== 'off'
+      enableSound(audible)
+      setSound(audible)
     } catch {
       /* Storage can be disabled. */
     }
@@ -520,9 +653,26 @@ export default function App() {
   useEffect(() => {
     const prev = was.current
     if (r && (!prev || prev.id !== r.id || prev.round !== r.round)) chime(524, 784)
-    else if (r?.state.result && !prev?.state.result) chime(659, 880)
-    else if (r && last && last.from !== r.me && prev?.messages.at(-1)?.at !== last.at) chime(740)
-    else if (r && prev && r.state.turn !== prev.state.turn) chime(390)
+    else if (
+      r?.state.kind === 'draw' &&
+      prev?.state.kind === 'draw' &&
+      r.state.reveal &&
+      !prev.state.reveal
+    ) {
+      if (r.state.first?.earned) chime(587, 784, 988)
+      else chime(392, 294)
+    } else if (
+      r?.state.kind === 'draw' &&
+      prev?.state.kind === 'draw' &&
+      r.state.turn !== prev.state.turn
+    )
+      chime(524, 784)
+    else if (r?.state.result && !prev?.state.result) {
+      if (r.state.result.winner === r.me || r.state.result.winner === 'both')
+        chime(523, 659, 784, 1047)
+      else chime(440, 330)
+    } else if (r && last && last.from !== r.me && prev?.messages.at(-1)?.at !== last.at) chime(740)
+    else if (r && prev) playMove(prev, r)
     was.current = r
   }, [r, last])
   useEffect(() => {
@@ -549,6 +699,7 @@ export default function App() {
     show(undefined)
   }
   const titles = {
+    stats: 'My stats',
     help: 'How it works',
     safety: 'Play safely',
     privacy: 'Privacy',
@@ -563,7 +714,19 @@ export default function App() {
     <div className="shell">
       <header className="between row">
         <button className="brand row" aria-label="TwoPlayers home" onClick={exit}>
-          <img alt="" src="/favicon.svg" />
+          <Buddies
+            mood={
+              r?.left
+                ? 'wave'
+                : r?.state.result
+                  ? 'cheer'
+                  : queue || choice
+                    ? 'search'
+                    : view?.online === 1
+                      ? 'sleep'
+                      : 'idle'
+            }
+          />
           TwoPlayers
         </button>
         <div className="row tools">
@@ -580,6 +743,7 @@ export default function App() {
             aria-label={sound ? 'Mute sound' : 'Enable sound'}
             title={sound ? 'Mute sound' : 'Enable sound'}
             onClick={() => {
+              enableSound(!sound)
               setSound(!sound)
               try {
                 localStorage.setItem('tp.sound', sound ? 'off' : 'on')
@@ -608,6 +772,8 @@ export default function App() {
         <Room key={r.id} r={r} send={send} show={show} offset={clock.current} />
       ) : queue || choice ? (
         <Waiting
+          view={online ? view : undefined}
+          send={send}
           game={(queue || choice)!}
           cancel={() => {
             setChoice(undefined)
@@ -628,6 +794,7 @@ export default function App() {
       )}
       {dialog && (
         <Modal title={titles[dialog]} close={() => show(undefined)}>
+          {dialog === 'stats' && <StatsPanel />}
           {dialog === 'help' && <How />}
           {dialog === 'safety' && (
             <div className="explain">
@@ -658,7 +825,8 @@ export default function App() {
             <>
               <p>
                 Matches use random nicknames. Your browser stores an anonymous device key for
-                blocks, a session key for reconnecting, and your sound and theme settings.
+                blocks, a session key for reconnecting, your sound and theme settings, and your
+                local play statistics.
               </p>
               <p>
                 The server processes game moves and chat for your room. Only the two players see the
