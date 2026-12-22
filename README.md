@@ -117,3 +117,11 @@ The browser holds random session and device keys. The server hashes them and use
 On Cloudflare, open **Durable Objects → GameLobby → [Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/)**, choose the object by name `main`, and inspect the `reports` table. For the Node server, use `npm run reports` and restrict access to the data volume.
 
 Reports are for operator review. There is no public admin endpoint or automatic account ban. Set an appropriate retention and removal process before accepting public traffic. The text filter covers common abuse, links and contact details, with duplicate and rate limits. It cannot catch every abusive message or moderate freehand drawings. Never share personal details in chat.
+
+## Matchmaking and local stats
+
+Players can opt into **Accept any game** from the waiting screen. They stay counted once under their original game until matched. A fixed choice always takes priority over the flexible player's preference. Turning the option off restores the original filter. Blocks and previous-opponent exclusions apply to either mode. Pixel Catch and randomized prompts run locally and stop when a room opens.
+
+Typical wait is the median of up to 60 recent completed searches, using the earlier player's wait in each match. It appears only with at least 10 samples in the last 30 minutes for that game or the flexible queue. It excludes cancelled searches and is an estimate, not a countdown. Samples live in memory and reset on lobby restart or hibernation.
+
+My stats uses local storage on this browser. Each new room counts as an encounter, even if the same stranger returns in a later room. Completed rounds count towards favourite game and win rate. A shared Draw and Guess win counts for both players. A non-win ends a streak. Time counts while the tab is visible and both players are connected in an unfinished game. The last 64 random room IDs and round counters prevent duplicate results on reconnect. Stats contain no messages or opponent names.

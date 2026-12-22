@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Ban,
+  ChartNoAxesColumn,
   CircleHelp,
   Flag,
   Gamepad2,
@@ -27,11 +28,23 @@ import {
 } from 'lucide-react'
 import { catalog, ids, other, reasons } from './catalog'
 import type { Action, Game, RoomView, View } from './catalog'
-import { chime, useArena } from './useArena'
+import { useStats, StatsPanel } from './Stats'
+import { Buddies, Seats, Confetti, WaitingExtras } from './Arcade'
+import { chime, enableSound, playMove } from './sounds'
+import { useArena } from './useArena'
 import { Board } from './Board'
 
 type DialogKind =
-  'help' | 'privacy' | 'safety' | 'rules' | 'leave' | 'block' | 'report' | 'resign' | 'next'
+  | 'stats'
+  | 'help'
+  | 'privacy'
+  | 'safety'
+  | 'rules'
+  | 'leave'
+  | 'block'
+  | 'report'
+  | 'resign'
+  | 'next'
 type Show = (name: DialogKind) => void
 type Send = (a: Action) => void
 function Modal({
@@ -141,6 +154,10 @@ function Home({ view, choose, show }: { view?: View; choose: (g: Game) => void; 
           <Shuffle />
           Surprise me
         </button>
+        <button className="secondary stats-button" onClick={() => show('stats')}>
+          <ChartNoAxesColumn />
+          My stats
+        </button>
       </div>
       <footer>
         <button onClick={() => show('help')}>
@@ -161,7 +178,19 @@ function Home({ view, choose, show }: { view?: View; choose: (g: Game) => void; 
     </main>
   )
 }
-function Waiting({ game, cancel, active }: { game: Game; cancel: () => void; active: number }) {
+function Waiting({
+  game,
+  cancel,
+  active,
+  view,
+  send,
+}: {
+  view?: View
+  send: Send
+  game: Game
+  cancel: () => void
+  active: number
+}) {
   const [seconds, set] = useState(0)
   useEffect(() => {
     const t = setInterval(() => set((n) => n + 1), 1000)
@@ -170,32 +199,46 @@ function Waiting({ game, cancel, active }: { game: Game; cancel: () => void; act
   return (
     <main className="waiting">
       <div className={'wait-card panel ' + game}>
-        <div className="beacon">
+        <div className="match-title">
           <img src={'/games/' + game + '.webp'} alt="" />
+          <h2>{view?.flexible ? 'Any game' : catalog[game].name}</h2>
         </div>
-        <h2>{catalog[game].name}</h2>
+        <Seats />
         <p role="status" className="searching">
-          Finding an opponent<span>.</span>
+          {view?.queue ? 'Finding an opponent' : 'Connecting'}
+          <span>.</span>
           <span>.</span>
           <span>.</span>
         </p>
         <div className="meta">
           <span className="dot" />
-          {active} active {active === 1 ? 'player' : 'players'} · {Math.floor(seconds / 60)}:
-          {String(seconds % 60).padStart(2, '0')}
+          {view?.flexible
+            ? 'All 8 games'
+            : active + ' active ' + (active === 1 ? 'player' : 'players')}{' '}
+          · {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
         </div>
-        {seconds >= 12 && (
-          <p className="wait-more">
-            {active === 1
-              ? 'You’re first in line. We’ll start when another player joins.'
-              : 'Waiting for an available opponent. We’ll start as soon as you match.'}
-          </p>
+        {view?.typicalWait !== undefined && (
+          <small className="estimate">
+            Typical wait · {view.typicalWait < 5 ? 'under 5s' : 'about ' + view.typicalWait + 's'}
+          </small>
         )}
-        <button onClick={cancel} className="secondary">
-          Cancel search
-        </button>
+        <div className="search-controls">
+          <label>
+            <input
+              type="checkbox"
+              checked={!!view?.flexible}
+              disabled={!view?.queue}
+              onChange={(e) => send({ type: 'flex', accept: e.target.checked })}
+            />
+            Accept any game
+          </label>
+          <button onClick={cancel} className="secondary">
+            Cancel search
+          </button>
+        </div>
+        <WaitingExtras />
         <details className="wait-rules">
-          <summary>How to play</summary>
+          <summary>How to play {catalog[game].name}</summary>
           <p>{catalog[game].rules}</p>
         </details>
       </div>
@@ -251,7 +294,16 @@ function Chat({
         ) : !r.present ? (
           <p className="match-text">Your opponent is reconnecting…</p>
         ) : (
-          r.typing && <small className="typing">{r.names[other(r.me)]} is typing…</small>
+          r.typing && (
+            <small className="typing">
+              {r.names[other(r.me)]} is typing
+              <span aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+            </small>
+          )
         )}
       </div>
       <form
@@ -381,6 +433,7 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
     (state.kind !== 'ships' || state.ready.every(Boolean))
   return (
     <main className="room">
+      {(result?.winner === me || result?.winner === 'both') && <Confetti key={r.round} />}
       <div className="room-bar row between">
         <div className="row">
           <h1>{catalog[r.game].name}</h1>
@@ -464,6 +517,17 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
           </div>
           {(r.left || result) && (
             <div className="result" role="status">
+              <Buddies
+                mood={
+                  r.left
+                    ? 'wave'
+                    : result?.winner === me || result?.winner === 'both'
+                      ? 'win'
+                      : result?.winner === 'tie'
+                        ? 'tie'
+                        : 'loss'
+                }
+              />
               <strong>
                 {result && <Trophy size={20} />}
                 {result
@@ -543,13 +607,16 @@ export default function App() {
   const [reason, select] = useState(reasons[0])
   const r = view?.room,
     queue = view?.queue
+  useStats(r, online)
   const last = r?.messages.at(-1)
   const was = useRef<RoomView | undefined>(undefined)
   const [choice, setChoice] = useState<Game>()
   useEffect(() => {
     try {
       setDark(localStorage.getItem('tp.theme') === 'dark')
-      setSound(localStorage.getItem('tp.sound') !== 'off')
+      const audible = localStorage.getItem('tp.sound') !== 'off'
+      enableSound(audible)
+      setSound(audible)
     } catch {
       /* Storage can be disabled. */
     }
@@ -566,9 +633,12 @@ export default function App() {
   useEffect(() => {
     const prev = was.current
     if (r && (!prev || prev.id !== r.id || prev.round !== r.round)) chime(524, 784)
-    else if (r?.state.result && !prev?.state.result) chime(659, 880)
-    else if (r && last && last.from !== r.me && prev?.messages.at(-1)?.at !== last.at) chime(740)
-    else if (r && prev && r.state.turn !== prev.state.turn) chime(390)
+    else if (r?.state.result && !prev?.state.result) {
+      if (r.state.result.winner === r.me || r.state.result.winner === 'both')
+        chime(523, 659, 784, 1047)
+      else chime(440, 330)
+    } else if (r && last && last.from !== r.me && prev?.messages.at(-1)?.at !== last.at) chime(740)
+    else if (r && prev) playMove(prev, r)
     was.current = r
   }, [r, last])
   useEffect(() => {
@@ -595,6 +665,7 @@ export default function App() {
     show(undefined)
   }
   const titles = {
+    stats: 'My stats',
     help: 'How it works',
     safety: 'Play safely',
     privacy: 'Privacy',
@@ -609,7 +680,19 @@ export default function App() {
     <div className="shell">
       <header className="between row">
         <button className="brand row" aria-label="TwoPlayers home" onClick={exit}>
-          <img alt="" src="/favicon.svg" />
+          <Buddies
+            mood={
+              r?.left
+                ? 'wave'
+                : r?.state.result
+                  ? 'cheer'
+                  : queue || choice
+                    ? 'search'
+                    : view?.online === 1
+                      ? 'sleep'
+                      : 'idle'
+            }
+          />
           TwoPlayers
         </button>
         <div className="row tools">
@@ -626,6 +709,7 @@ export default function App() {
             aria-label={sound ? 'Mute sound' : 'Enable sound'}
             title={sound ? 'Mute sound' : 'Enable sound'}
             onClick={() => {
+              enableSound(!sound)
               setSound(!sound)
               try {
                 localStorage.setItem('tp.sound', sound ? 'off' : 'on')
@@ -654,6 +738,8 @@ export default function App() {
         <Room key={r.id} r={r} send={send} show={show} offset={clock.current} />
       ) : queue || choice ? (
         <Waiting
+          view={online ? view : undefined}
+          send={send}
           game={(queue || choice)!}
           cancel={() => {
             setChoice(undefined)
@@ -674,6 +760,7 @@ export default function App() {
       )}
       {dialog && (
         <Modal title={titles[dialog]} close={() => show(undefined)}>
+          {dialog === 'stats' && <StatsPanel />}
           {dialog === 'help' && <How />}
           {dialog === 'safety' && (
             <div className="explain">
@@ -704,7 +791,8 @@ export default function App() {
             <>
               <p>
                 Matches use random nicknames. Your browser stores an anonymous device key for
-                blocks, a session key for reconnecting, and your sound and theme settings.
+                blocks, a session key for reconnecting, your sound and theme settings, and your
+                local play statistics.
               </p>
               <p>
                 The server processes game moves and chat for your room. Only the two players see the

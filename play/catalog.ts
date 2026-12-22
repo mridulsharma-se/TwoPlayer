@@ -57,6 +57,7 @@ export type Move =
   | { undo: true }
 export type Action =
   | { type: 'join'; game: Game }
+  | { type: 'flex'; accept: boolean }
   | { type: 'leave' | 'cancel' | 'next' | 'rematch' | 'resign' | 'block' | 'typing' | 'ping' }
   | { type: 'report'; reason: string }
   | { type: 'chat'; text: string }
@@ -122,7 +123,14 @@ export type RoomView = {
   state: State
   reported: boolean
 }
-export type View = Counts & { queue?: Game; room?: RoomView; now: number; notice?: string }
+export type View = Counts & {
+  queue?: Game
+  flexible?: boolean
+  typicalWait?: number
+  room?: RoomView
+  now: number
+  notice?: string
+}
 export const boxEdges = (i: number) => {
   const row = Math.floor(i / 4),
     col = i % 4

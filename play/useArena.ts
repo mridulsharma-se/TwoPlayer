@@ -108,26 +108,3 @@ export function useArena() {
   }, [notify])
   return { view, send, online, notice, notify, clock }
 }
-let audio: AudioContext | undefined
-export function chime(hz: number, second?: number) {
-  try {
-    if (typeof AudioContext === 'undefined' || localStorage.getItem('tp.sound') === 'off') return
-    const ctx = (audio ??= new AudioContext())
-    if (ctx.state === 'suspended') void ctx.resume()
-    for (const [index, f] of [hz, second].entries()) {
-      if (!f) continue
-      const o = ctx.createOscillator(),
-        volume = ctx.createGain(),
-        t = ctx.currentTime + index * 0.09
-      o.frequency.value = f
-      volume.gain.setValueAtTime(0.0001, t)
-      volume.gain.exponentialRampToValueAtTime(0.055, t + 0.01)
-      volume.gain.exponentialRampToValueAtTime(0.0001, t + 0.16)
-      o.connect(volume).connect(ctx.destination)
-      o.start(t)
-      o.stop(t + 0.18)
-    }
-  } catch {
-    /* Sound is optional on browsers without Web Audio. */
-  }
-}

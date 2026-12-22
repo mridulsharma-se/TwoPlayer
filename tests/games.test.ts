@@ -270,3 +270,42 @@ test('Reconnect restores a seat during grace, then expires and removes abandoned
   assert.equal(Object.keys(l.rooms).length, 0)
   assert.equal(Object.keys(l.players).length, 0)
 })
+
+test('Accept any game is reversible and respects blocks and game preferences', () => {
+  const l = empty()
+  for (const id of ['a', 'b', 'c']) connect(l, id, id, 100)
+  act(l, 'a', { type: 'join', game: 'tic' }, 100)
+  act(l, 'a', { type: 'flex', accept: true }, 101)
+  act(l, 'a', { type: 'flex', accept: false }, 102)
+  act(l, 'b', { type: 'join', game: 'chess' }, 103)
+  assert.equal(view(l, 'a', 103).room, undefined)
+  l.blocks.b = ['a']
+  act(l, 'a', { type: 'flex', accept: true }, 104)
+  assert.equal(view(l, 'a', 104).flexible, true)
+  assert.equal(counts(l, 104).waiting.tic, 1)
+  act(l, 'c', { type: 'join', game: 'dots' }, 105)
+  assert.equal(view(l, 'a', 105).room?.game, 'dots')
+  assert.equal(view(l, 'b', 105).queue, 'chess')
+  assert.equal(counts(l, 105).active.dots, 2)
+  assert.equal(counts(l, 105).waiting.tic, 0)
+})
+
+test('Wait estimate uses a recent per-queue median, stays hidden below ten samples and expires', () => {
+  const l = empty()
+  for (let i = 0; i < 10; i++) {
+    const a = 'a' + i,
+      b = 'b' + i
+    connect(l, a, a, 100)
+    act(l, a, { type: 'join', game: 'tic' }, 100)
+    assert.equal(view(l, a, 100).typicalWait, undefined)
+    const t = i === 9 ? 30100 : 8100
+    connect(l, b, b, t)
+    act(l, b, { type: 'join', game: 'tic' }, t)
+  }
+  connect(l, 'last', 'last', 30200)
+  act(l, 'last', { type: 'join', game: 'tic' }, 30200)
+  assert.equal(view(l, 'last', 30200).typicalWait, 8)
+  assert.equal(view(l, 'last', 2000000).typicalWait, undefined)
+  act(l, 'last', { type: 'flex', accept: true }, 30201)
+  assert.equal(view(l, 'last', 30201).typicalWait, undefined)
+})
