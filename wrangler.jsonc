@@ -12,5 +12,11 @@
     "bindings": [{ "name": "LOBBY", "class_name": "GameLobby" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GameLobby"] }],
-  "vars": { "MAX_CONNECTIONS": "500" }
+  "vars": { "MAX_CONNECTIONS": "500" },
+  "previews": {
+    "durable_objects": {
+      "bindings": [{ "name": "LOBBY", "class_name": "GameLobby" }]
+    },
+    "vars": { "MAX_CONNECTIONS": "50" }
+  }
 }
