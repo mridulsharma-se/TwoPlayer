@@ -37,9 +37,7 @@
 }
 body {
   margin: 0;
-  background:
-    radial-gradient(ellipse 65% 440px at 50% 0, var(--soft), transparent),
-    var(--bg);
+  background: radial-gradient(ellipse 65% 440px at 50% 0, var(--soft), transparent), var(--bg);
   font-family: 'Nunito Variable', system-ui, sans-serif;
   color: var(--ink);
   font-weight: 600;
@@ -1922,4 +1920,216 @@ dialog h2 {
 .track progress::-moz-progress-bar {
   background: var(--side);
   border-radius: 12px;
+}
+
+/* Keep both panels mounted so switching preserves the board and chat draft. */
+.shell {
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-top: env(safe-area-inset-top);
+}
+@media (max-width: 840px) {
+  .shell {
+    padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+  }
+  header {
+    padding: 10px 0;
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .tools {
+    margin-left: auto;
+  }
+  .tools .icon,
+  .composer button,
+  .room-bar .bare {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+  }
+  .room {
+    margin: 0 auto 12px;
+  }
+  .room-bar {
+    padding: 0;
+    gap: 6px;
+  }
+  .room-bar h1 {
+    line-height: 1.08;
+    text-wrap: balance;
+  }
+  .disconnect {
+    flex-shrink: 0;
+  }
+  .room-switch {
+    display: flex;
+    position: sticky;
+    top: env(safe-area-inset-top);
+    z-index: 5;
+    gap: 4px;
+    padding: 4px;
+    margin: 8px 0 10px;
+    background: var(--paper);
+    border: 1px solid var(--edge);
+    border-radius: 18px;
+    box-shadow: 0 2px 0 var(--floor);
+    scroll-margin-top: env(safe-area-inset-top);
+  }
+  .room-switch button {
+    flex: 1;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-weight: 800;
+    font-size: 0.94rem;
+    color: var(--muted);
+    border-radius: 14px;
+  }
+  .room-switch [aria-pressed='true'] {
+    background: #593ad9;
+    color: white;
+  }
+  .room-switch b {
+    background: var(--primary);
+    color: #211e45;
+    border-radius: 20px;
+    min-width: 21px;
+    padding: 2px 5px;
+    font-size: 0.78rem;
+  }
+  .room-content {
+    gap: 10px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .room-content:not(.chatting) .chat,
+  .chatting:not(.guessing) .table,
+  .chatting.guessing :is(.players, .table-actions) {
+    display: none;
+  }
+  .chatting.guessing :is(.table, .board-space) {
+    padding: 0;
+  }
+  .chatting.guessing .drawing {
+    gap: 6px;
+  }
+  .chatting.guessing .drawing h3 {
+    padding: 6px 10px 0;
+    font-size: 1rem;
+  }
+  .chatting.guessing canvas {
+    max-height: min(27dvh, 190px);
+    object-fit: contain;
+  }
+  .chat {
+    height: clamp(
+      230px,
+      calc(var(--visible-height, 100dvh) - 84px - env(safe-area-inset-bottom)),
+      650px
+    );
+    padding: 10px 12px 4px;
+  }
+  .guessing .chat {
+    height: clamp(212px, calc(var(--visible-height, 100dvh) - min(27dvh, 190px) - 126px), 470px);
+  }
+  .guessing .chathead {
+    display: none;
+  }
+  .messages {
+    min-height: 0;
+  }
+  .composer {
+    padding: 3px 4px 3px 12px;
+  }
+  .composer input,
+  .race textarea {
+    font-size: max(16px, 1rem);
+    scroll-margin-block: 70px 12px;
+  }
+  .composer:focus-within {
+    border-color: var(--accent);
+  }
+  .emojis {
+    width: min(100%, 302px);
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    padding: 4px;
+  }
+  .emojis button,
+  .safety-actions button,
+  .table-actions button,
+  .result button,
+  .disconnect {
+    min-height: 44px;
+  }
+  .race,
+  .drawing {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .track progress {
+    min-width: 0;
+  }
+  .brushes button {
+    width: 40px;
+    height: 40px;
+  }
+  .four-grid {
+    width: min(100%, 430px);
+  }
+  .dots-board {
+    width: min(84%, 340px);
+  }
+  .board-space {
+    gap: 9px;
+    padding-block: 10px 14px;
+  }
+}
+@media (max-width: 600px) {
+  .intro {
+    margin: 14px 0 20px;
+  }
+  .intro p {
+    text-wrap: balance;
+    margin-top: 8px;
+  }
+  .games {
+    gap: 12px 10px;
+  }
+  .picture {
+    margin: 5px 5px 0;
+    width: calc(100% - 10px);
+    height: clamp(86px, 24vw, 132px);
+  }
+  .card-body {
+    padding: 13px 9px 10px;
+    min-height: 65px;
+  }
+  .card strong {
+    text-wrap: balance;
+  }
+  .table {
+    padding: 10px 9px 5px;
+  }
+  .player {
+    overflow-wrap: anywhere;
+  }
+  .navy:not(.setup) .home-sea {
+    width: 136px;
+  }
+  .navy .waters:not(.home-sea),
+  .navy.setup .waters {
+    width: 100%;
+    max-width: 340px;
+  }
+}
+@media (max-width: 359px) {
+  .brand {
+    font-size: 1.04rem;
+  }
+  .brand img {
+    width: 28px;
+  }
+  .room-switch button {
+    font-size: 0.84rem;
+    gap: 4px;
+  }
 }

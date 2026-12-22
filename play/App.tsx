@@ -203,7 +203,17 @@ function Waiting({ game, cancel, active }: { game: Game; cancel: () => void; act
   )
 }
 const smiles = ['👋', '😂', '👏', '🤔', '😅', '🙌', '🤝', '🎉', '😎', '❤️', '😮', '👍']
-function Chat({ r, send, show }: { r: RoomView; send: Send; show: Show }) {
+function Chat({
+  r,
+  send,
+  show,
+  visible,
+}: {
+  visible: boolean
+  r: RoomView
+  send: Send
+  show: Show
+}) {
   const [input, set] = useState('')
   const [emojis, showEmojis] = useState(false)
   const log = useRef<HTMLDivElement>(null)
@@ -212,7 +222,7 @@ function Chat({ r, send, show }: { r: RoomView; send: Send; show: Show }) {
   const last = r.messages.at(-1)
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight
-  }, [last?.at, r.left, r.typing])
+  }, [last?.at, r.left, r.typing, visible])
   const guess = r.game === 'draw' && r.me === 1 && !r.state.result
   return (
     <aside className="panel chat" aria-label="Chat panel">
@@ -275,6 +285,7 @@ function Chat({ r, send, show }: { r: RoomView; send: Send; show: Show }) {
         )}
         <input
           autoComplete="off"
+          enterKeyHint="send"
           aria-label="Chat message"
           ref={field}
           placeholder={r.left ? 'Chat ended' : guess ? 'Type a guess…' : 'Type a message…'}
@@ -325,6 +336,42 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
   const { me, state } = r,
     opp = other(me),
     result = state.result
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 840px)').matches)
+  const [chat, setChat] = useState(false)
+  const [readAt, setReadAt] = useState(0)
+  const switcher = useRef<HTMLDivElement>(null)
+  const latest = r.messages.at(-1)?.at ?? 0
+  const unread = r.messages.filter((m) => m.from !== me && m.at > readAt).length
+  const guessing = r.game === 'draw' && me === 1 && !result && !r.left
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 840px)')
+    const update = () => setCompact(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  useEffect(() => {
+    if (!compact || chat) setReadAt(latest)
+  }, [latest, compact, chat])
+  useEffect(() => setChat(false), [r.round])
+  useEffect(() => {
+    if (!compact) return
+    const viewport = window.visualViewport
+    const resize = () => {
+      const height = viewport?.height ?? window.innerHeight
+      switcher.current?.parentElement?.style.setProperty('--visible-height', height + 'px')
+      const field = document.activeElement
+      if (field?.matches('.composer input, .race textarea')) {
+        field.scrollIntoView({ block: 'nearest' })
+      }
+    }
+    resize()
+    viewport?.addEventListener('resize', resize)
+    return () => viewport?.removeEventListener('resize', resize)
+  }, [compact])
+  function selectChat(open: boolean) {
+    setChat(open)
+    requestAnimationFrame(() => switcher.current?.scrollIntoView({ block: 'start' }))
+  }
   const next = () => (result || r.left ? send({ type: 'next' }) : show('next'))
   const ownTurn =
     !result &&
@@ -349,7 +396,24 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
           {r.left ? 'All games' : 'Disconnect'}
         </button>
       </div>
-      <div className="room-content">
+      {compact && (
+        <div ref={switcher} className="room-switch" role="group" aria-label="Room view">
+          <button aria-pressed={!chat} onClick={() => selectChat(false)}>
+            <Gamepad2 size={19} />
+            {chat && (result || r.left) ? 'Result' : chat && ownTurn ? 'Your turn' : 'Game'}
+          </button>
+          <button aria-pressed={chat} onClick={() => selectChat(true)}>
+            <MessageCircle size={17} />
+            {guessing ? 'Guess & chat' : 'Chat'}
+            {!chat && unread > 0 && <b aria-label={unread + ' unread'}>{unread}</b>}
+          </button>
+        </div>
+      )}
+      <div
+        className={
+          'room-content' + (compact && chat ? ' chatting' : '') + (guessing ? ' guessing' : '')
+        }
+      >
         <section className="panel table">
           <div className="players">
             {[me, opp].map((side, i) => (
@@ -465,7 +529,7 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
             </div>
           )}
         </section>
-        <Chat r={r} send={send} show={show} />
+        <Chat visible={!compact || chat} r={r} send={send} show={show} />
       </div>
     </main>
   )
