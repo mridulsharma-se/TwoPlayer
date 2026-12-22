@@ -1,6 +1,6 @@
 import { ids, isGame, other, reasons } from '../play/catalog.ts'
 import type { Command, Counts, Game, Message, Pair, Side, State, View } from '../play/catalog.ts'
-import { createGame, pick, play, tick, visibleState } from './games.ts'
+import { createGame, finishSketch, pick, play, tick, visibleState } from './games.ts'
 
 type Player = {
   device: string
@@ -94,8 +94,7 @@ export function sweep(l: Arena, now: number) {
   }
   for (const r of Object.values(l.rooms)) {
     if (!r.left && !r.state.result) {
-      tick(r.state, now)
-      changed ||= !!r.state.result
+      if (tick(r.state, now)) changed = true
     }
   }
   return changed
@@ -354,13 +353,19 @@ export function act(l: Arena, id: string, cmd: Command, now: number): Effects {
     if (!text)
       return { notice: 'Keep chat friendly. Avoid links, contact details and abusive language.' }
     const normalized = text.toLowerCase()
-    if (p.recent.includes(normalized)) return { notice: 'You’ve already sent that message.' }
     const s = r.state
-    if (s.kind === 'draw' && !s.result) {
-      if (me === 0 && normalized.includes(s.word))
+    const answer =
+      s.kind === 'draw' &&
+      !s.result &&
+      !s.reveal &&
+      me !== s.turn &&
+      normalized.replace(/[^a-z]/g, '') === s.word
+    if (!answer && p.recent.includes(normalized))
+      return { notice: 'You’ve already sent that message.' }
+    if (s.kind === 'draw' && !s.result && !s.reveal) {
+      if (me === s.turn && normalized.replace(/[^a-z]/g, '').includes(s.word))
         return { notice: 'Keep the word secret and draw a clue!' }
-      if (me === 1 && normalized.replace(/[^a-z]/g, '') === s.word)
-        s.result = { winner: 'both', detail: 'The word was ' + s.word + '!' }
+      if (answer) finishSketch(s, now, true)
     }
     p.typingUntil = 0
     p.recent = [...p.recent.slice(-2), normalized]

@@ -22,7 +22,7 @@ export const catalog = {
   draw: {
     name: 'Draw and Guess',
     rules:
-      'One player draws the secret word, the other guesses in chat. Solve it together in 90 seconds. Rematch to swap roles.',
+      'Draw once and guess once. You have 60 seconds per word. Solve both to win together! Each solve earns 100 points plus the seconds left. A letter hint costs 20 points. Guesses appear in chat.',
   },
   type: {
     name: 'Typing Race',
@@ -55,6 +55,8 @@ export type Move =
   | { line: Line }
   | { clear: true }
   | { undo: true }
+  | { hint: true }
+  | { swapWord: true }
 export type Action =
   | { type: 'join'; game: Game }
   | { type: 'flex'; accept: boolean }
@@ -65,7 +67,18 @@ export type Action =
 export type Command = Action & { room?: string; round?: number }
 export type Message = { from: Side; text: string; at: number }
 export type Line = { ink: number; size: number; points: number[] }
-export const palette = ['#322a29', '#ee545d', '#f5ad26', '#26ab7b', '#4089ee', '#9957db', '#ffffff']
+export const palette = [
+  '#322a29',
+  '#ee545d',
+  '#f5ad26',
+  '#26ab7b',
+  '#4089ee',
+  '#9957db',
+  '#ffffff',
+  '#ff8b38',
+  '#ed70b3',
+  '#915938',
+]
 export const reasons = [
   'Harassment or hate',
   'Sexual content',
@@ -100,7 +113,17 @@ export type Rps = {
   last?: Pair<number>
   hands: number
 }
-export type Draw = { kind: 'draw'; word: string; lines: Line[]; until: number }
+export type Draw = Base & {
+  kind: 'draw'
+  word: string
+  lines: Line[]
+  until: number
+  points: number
+  hints: number
+  swapped: boolean
+  reveal?: boolean
+  first?: { word: string; earned: number }
+}
 export type Ships = {
   kind: 'ships'
   fleets: Pair<number[][]>

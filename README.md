@@ -73,7 +73,7 @@ Open [localhost:3000](http://localhost:3000) in two tabs. Choose the same game i
 | Tic-Tac-Toe | Three marks across, down or diagonally |
 | Connect Four | Drop colored discs into seven columns and line up four |
 | Rock Paper Scissors | Simultaneous hidden choices, first to two wins |
-| Draw and Guess | Draw the prompt and solve it together in chat within 90 seconds |
+| Draw and Guess | Take turns drawing and guessing two words in 60 seconds each. Solve both to win. Letter hints reduce your shared score. |
 | Typing Race | Match the passage exactly after the countdown |
 | Battleship | Shuffle a fleet of three ships on a 7×7 grid and take turns firing |
 | Dots and Boxes | Complete squares on a 5×5 dot grid and earn another turn |

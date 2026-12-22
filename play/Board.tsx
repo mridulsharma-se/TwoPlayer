@@ -4,6 +4,10 @@ import { Chess } from 'chess.js'
 import type { Square } from 'chess.js'
 import {
   Check,
+  Lightbulb,
+  PencilLine,
+  Timer,
+  Star,
   Eraser,
   Hand,
   HandFist,
@@ -16,7 +20,15 @@ import {
 import { other, palette } from './catalog'
 import type { Draw, Line, Move, Rps, Ships, Side, State, TypeState, ChessState } from './catalog'
 
-type Props = { state: State; me: Side; move: (m: Move) => void; myTurn: boolean; offset: number }
+type Props = {
+  guess: (text: string) => void
+  latest?: string
+  state: State
+  me: Side
+  move: (m: Move) => void
+  myTurn: boolean
+  offset: number
+}
 const indices = (n: number) => Array.from({ length: n }, (_, i) => i)
 const pieceNames = { p: 'pawn', n: 'knight', b: 'bishop', q: 'queen', k: 'king', r: 'rook' }
 const piecePaths = {
@@ -411,12 +423,16 @@ function paint(ctx: CanvasRenderingContext2D, line: Line) {
   ctx.stroke()
 }
 function Sketch({
+  guess,
+  latest,
   s,
   me,
   move,
   offset,
   done,
 }: {
+  guess: Props['guess']
+  latest?: string
   s: Draw
   me: Side
   move: Props['move']
@@ -430,7 +446,7 @@ function Sketch({
   const [ink, select] = useState(0),
     [size, resize] = useState(6)
   const now = useClock(offset, done)
-  const canDraw = me === 0 && !done && s.lines.length < 600
+  const canDraw = me === s.turn && !s.reveal && !done && s.lines.length < 600
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d')
     if (!ctx) return
@@ -472,62 +488,203 @@ function Sketch({
     current.points.push(...p)
     if (current.points.length >= 42) flush(true)
   }
+  const artist = s.turn === me
+  const active = !done && !s.reveal
+  const seconds = Math.max(0, Math.ceil((s.until - now) / 1000))
+  const [answer, setAnswer] = useState('')
+  const [confirmClear, confirm] = useState(false)
+  useEffect(() => {
+    if (!confirmClear) return
+    const t = setTimeout(() => confirm(false), 2500)
+    return () => clearTimeout(t)
+  }, [confirmClear])
+  const hintAvailable = s.hints < Math.min(2, s.word.length - 2)
   return (
     <div className="drawing">
-      <h3 className="row between">
-        <span>
-          {me === 0 ? 'Draw ' : 'Guess '}
-          <b>{s.word.split('').join(me === 1 && !done ? ' ' : '')}</b>
-        </span>
-        {!done && <span>{Math.max(0, Math.ceil((s.until - now) / 1000))}s</span>}
-      </h3>
-      <canvas
-        ref={canvas}
-        className={canDraw ? 'drawable' : ''}
-        width="600"
-        height="360"
-        aria-label={me ? 'Opponent drawing' : 'Drawing canvas'}
-        onPointerDown={start}
-        onPointerMove={drag}
-        onPointerUp={() => flush()}
-        onPointerCancel={() => flush()}
-        onLostPointerCapture={() => flush()}
-      />
-      {me === 0 && !done ? (
-        <div className="brushes">
-          {palette.map((color, i) => (
-            <button
-              aria-label={['Black', 'Red', 'Yellow', 'Green', 'Blue', 'Purple', 'Eraser'][i]}
-              key={i}
-              style={{ background: color }}
-              className={i === ink ? 'chosen' : ''}
-              onClick={() => select(i)}
-            >
-              {i === 6 && <Eraser size={17} />}
-            </button>
-          ))}
-          <button
-            aria-label="Change brush size"
-            onClick={() => resize(size === 3 ? 6 : size === 6 ? 12 : 3)}
-          >
-            <i style={{ width: size + 2, height: size + 2 }} />
-          </button>
-          <button aria-label="Undo stroke" onClick={() => move({ undo: true })}>
-            <Undo2 />
-          </button>
-          <button aria-label="Clear drawing" onClick={() => move({ clear: true })}>
-            <Trash2 />
-          </button>
+      <div className="sketch-head">
+        <div className="sketch-meta">
+          <span>Round {s.turn + 1} / 2</span>
+          <span>
+            <Star size={15} fill="currentColor" /> {s.points} pts
+          </span>
+          {!done && (
+            <span className={seconds <= 10 ? 'urgent' : ''}>
+              <Timer size={15} />
+              {seconds}s
+            </span>
+          )}
         </div>
-      ) : (
-        !done && <p>Guess the word in chat.</p>
+        {!done && (
+          <div className="sketch-meter">
+            <i
+              className={seconds <= 10 ? 'urgent' : ''}
+              style={{ width: Math.min(100, (100 * seconds) / (s.reveal ? 4 : 60)) + '%' }}
+            />
+          </div>
+        )}
+        <div className="sketch-prompt" role="status">
+          <b>
+            {done
+              ? 'The word was'
+              : s.reveal
+                ? s.first?.earned
+                  ? 'Solved! +' + s.first.earned + ' pts'
+                  : 'Time’s up'
+                : artist
+                  ? 'Draw this'
+                  : 'Guess the word'}
+          </b>
+          <div className="letters" aria-label={s.word}>
+            {Array.from(s.word, (l, i) => (
+              <span key={i}>{l}</span>
+            ))}
+          </div>
+        </div>
+        {s.reveal && !done && <p>Switching roles · You’ll {artist ? 'guess' : 'draw'} next</p>}
+      </div>
+      <div className="sketch-paper">
+        <canvas
+          ref={canvas}
+          className={canDraw ? 'drawable' : ''}
+          width="600"
+          height="360"
+          aria-label={artist ? 'Drawing canvas' : 'Opponent drawing'}
+          onPointerDown={start}
+          onPointerMove={drag}
+          onPointerUp={() => flush()}
+          onPointerCancel={() => flush()}
+          onLostPointerCapture={() => flush()}
+        />
+        {active && !s.lines.length && (
+          <div className="paper-tip" aria-hidden="true">
+            <PencilLine size={30} />
+            {artist ? 'Start sketching here' : 'Waiting for the first stroke…'}
+          </div>
+        )}
+      </div>
+      {active && artist && (
+        <>
+          <div className="brushes">
+            {palette.map((color, i) => (
+              <button
+                aria-label={
+                  [
+                    'Black',
+                    'Red',
+                    'Yellow',
+                    'Green',
+                    'Blue',
+                    'Purple',
+                    'Eraser',
+                    'Orange',
+                    'Pink',
+                    'Brown',
+                  ][i]
+                }
+                aria-pressed={i === ink}
+                key={i}
+                style={{ background: color }}
+                className={i === ink ? 'chosen' : ''}
+                onClick={() => select(i)}
+              >
+                {i === 6 ? (
+                  <Eraser />
+                ) : i === ink ? (
+                  <Check color={i === 2 ? '#211e45' : 'white'} />
+                ) : null}
+              </button>
+            ))}
+          </div>
+          <div className="sketch-tools">
+            {[3, 6, 12].map((n) => (
+              <button
+                key={n}
+                aria-label={'Brush size ' + n}
+                aria-pressed={ink !== 6 && size === n}
+                onClick={() => {
+                  resize(n)
+                  if (ink === 6) select(0)
+                }}
+              >
+                <i style={{ width: n + 3, height: n + 3 }} />
+              </button>
+            ))}
+            <button
+              disabled={!s.lines.length}
+              aria-label="Undo stroke"
+              onClick={() => move({ undo: true })}
+            >
+              <Undo2 />
+            </button>
+            <button
+              disabled={!s.lines.length}
+              aria-label="Clear drawing"
+              onClick={() => {
+                if (confirmClear) move({ clear: true })
+                confirm(!confirmClear)
+              }}
+            >
+              {confirmClear ? 'Clear?' : <Trash2 />}
+            </button>
+            {!s.swapped && !s.lines.length && !s.hints && (
+              <button onClick={() => move({ swapWord: true })}>
+                <Shuffle />
+                Swap word
+              </button>
+            )}
+          </div>
+          {!canDraw && <small>Canvas full. Undo or clear to keep drawing.</small>}
+        </>
       )}
-      {!done && me === 0 && !canDraw && <small>Canvas full. Clear it to keep drawing.</small>}
+      {active && !artist && (
+        <form
+          className="sketch-answer"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!answer.trim()) return
+            guess(answer.trim())
+            setAnswer('')
+            e.currentTarget.querySelector('input')?.focus()
+          }}
+        >
+          <input
+            aria-label="Guess the word"
+            placeholder="Type your guess…"
+            value={answer}
+            autoComplete="off"
+            autoCorrect="off"
+            maxLength={80}
+            enterKeyHint="send"
+            onChange={(e) => setAnswer(e.target.value)}
+          />
+          <button className="primary" disabled={!answer.trim()}>
+            Guess
+          </button>
+          <button
+            type="button"
+            className="sketch-hint"
+            disabled={!hintAvailable}
+            onClick={() => move({ hint: true })}
+          >
+            <Lightbulb size={16} />
+            {hintAvailable ? 'Reveal a letter (−20 pts)' : 'Hints used'}
+          </button>
+        </form>
+      )}
+      {active && (
+        <small className="sketch-feedback" role="status">
+          {latest
+            ? latest
+            : artist
+              ? 'Draw without letters · Your teammate guesses'
+              : 'Your guesses also appear in chat'}
+        </small>
+      )}
     </div>
   )
 }
 
-export function Board({ state: s, me, move, myTurn, offset }: Props) {
+export function Board({ guess, latest, state: s, me, move, myTurn, offset }: Props) {
   const done = !!s.result
   const turnGame =
     ['tic', 'four', 'dots', 'chess'].includes(s.kind) ||
@@ -626,7 +783,18 @@ export function Board({ state: s, me, move, myTurn, offset }: Props) {
       )}
       {s.kind === 'rps' && <Hands s={s} me={me} move={move} done={done} />}
       {s.kind === 'ships' && <Navy s={s} me={me} move={move} done={done} />}
-      {s.kind === 'draw' && <Sketch s={s} me={me} move={move} offset={offset} done={done} />}
+      {s.kind === 'draw' && (
+        <Sketch
+          key={s.turn}
+          guess={guess}
+          latest={latest}
+          s={s}
+          me={me}
+          move={move}
+          offset={offset}
+          done={done}
+        />
+      )}
       {s.kind === 'type' && <Race s={s} me={me} move={move} offset={offset} done={done} />}
     </>
   )

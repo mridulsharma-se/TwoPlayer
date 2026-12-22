@@ -266,7 +266,8 @@ function Chat({
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight
   }, [last?.at, r.left, r.typing, visible])
-  const guess = r.game === 'draw' && r.me === 1 && !r.state.result
+  const guess =
+    r.state.kind === 'draw' && r.me !== r.state.turn && !r.state.reveal && !r.state.result
   return (
     <aside className="panel chat" aria-label="Chat panel">
       <div className="row between chathead">
@@ -394,7 +395,7 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
   const switcher = useRef<HTMLDivElement>(null)
   const latest = r.messages.at(-1)?.at ?? 0
   const unread = r.messages.filter((m) => m.from !== me && m.at > readAt).length
-  const guessing = r.game === 'draw' && me === 1 && !result && !r.left
+  const guessing = state.kind === 'draw' && me !== state.turn && !state.reveal && !result && !r.left
   useEffect(() => {
     const media = window.matchMedia('(max-width: 840px)')
     const update = () => setCompact(media.matches)
@@ -404,7 +405,9 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
   useEffect(() => {
     if (!compact || chat) setReadAt(latest)
   }, [latest, compact, chat])
-  useEffect(() => setChat(false), [r.round])
+  const sketchTurn = state.kind === 'draw' ? (state.reveal ? 'reveal' : state.turn) : undefined
+  useEffect(() => setChat(false), [r.round, sketchTurn])
+  const recent = r.messages.at(-1)
   useEffect(() => {
     if (!compact) return
     const viewport = window.visualViewport
@@ -412,7 +415,7 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
       const height = viewport?.height ?? window.innerHeight
       switcher.current?.parentElement?.style.setProperty('--visible-height', height + 'px')
       const field = document.activeElement
-      if (field?.matches('.composer input, .race textarea')) {
+      if (field?.matches('.composer input, .race textarea, .sketch-answer input')) {
         field.scrollIntoView({ block: 'nearest' })
       }
     }
@@ -508,7 +511,7 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
                                 ? 'Yellow'
                                 : 'Red'
                               : state.kind === 'draw'
-                                ? side
+                                ? side !== state.turn
                                   ? 'Guesser'
                                   : 'Artist'
                                 : state.kind === 'rps' || state.kind === 'dots'
@@ -583,6 +586,12 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
             <div className="board-space">
               <Board
                 key={r.round}
+                guess={(text) => send({ type: 'chat', text })}
+                latest={
+                  state.kind === 'draw' && recent && recent.at >= state.until - 60000
+                    ? (recent.from === me ? 'You: ' : r.names[recent.from] + ': ') + recent.text
+                    : undefined
+                }
                 state={state}
                 me={me}
                 move={(move) => send({ type: 'move', move })}
@@ -644,6 +653,20 @@ export default function App() {
   useEffect(() => {
     const prev = was.current
     if (r && (!prev || prev.id !== r.id || prev.round !== r.round)) chime(524, 784)
+    else if (
+      r?.state.kind === 'draw' &&
+      prev?.state.kind === 'draw' &&
+      r.state.reveal &&
+      !prev.state.reveal
+    ) {
+      if (r.state.first?.earned) chime(587, 784, 988)
+      else chime(392, 294)
+    } else if (
+      r?.state.kind === 'draw' &&
+      prev?.state.kind === 'draw' &&
+      r.state.turn !== prev.state.turn
+    )
+      chime(524, 784)
     else if (r?.state.result && !prev?.state.result) {
       if (r.state.result.winner === r.me || r.state.result.winner === 'both')
         chime(523, 659, 784, 1047)
