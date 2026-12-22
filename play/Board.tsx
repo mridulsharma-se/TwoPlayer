@@ -2,7 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
 import { Chess } from 'chess.js'
 import type { Square } from 'chess.js'
-import { Check, Eraser, Hand, HandFist, Scissors, Shuffle, Trash2, Undo2 } from 'lucide-react'
+import {
+  Check,
+  Eraser,
+  Hand,
+  HandFist,
+  LockKeyhole,
+  Scissors,
+  Shuffle,
+  Trash2,
+  Undo2,
+} from 'lucide-react'
 import { other, palette } from './catalog'
 import type { Draw, Line, Move, Rps, Ships, Side, State, TypeState, ChessState } from './catalog'
 
@@ -145,50 +155,78 @@ function ChessBoard({
 const hands = ['Rock', 'Paper', 'Scissors']
 const icons = [HandFist, Hand, Scissors]
 function Hands({ s, me, move, done }: { s: Rps; me: Side; move: Props['move']; done: boolean }) {
-  const their = other(me),
-    locked = s.picks[me] !== null
+  const their = other(me)
+  const pick = s.picks[me]
+  const waiting = pick !== null
+  const opponentReady = s.picks[their] !== null
+  const last = s.last
+  const outcome = !last
+    ? ''
+    : last[me] === last[their]
+      ? 'Tie'
+      : (last[me] - last[their] + 3) % 3 === 1
+        ? 'You won'
+        : 'They won'
+  const StatusIcon = waiting ? LockKeyhole : Hand
   return (
     <div className="hands">
-      {s.last ? (
-        <div className="reveal" key={s.hands}>
-          <b>
-            {s.last[me] === s.last[their]
-              ? 'Tied hand'
-              : (s.last[me] - s.last[their] + 3) % 3 === 1
-                ? 'You won the hand'
-                : 'They won the hand'}
-          </b>
-          <p>
-            Your {hands[s.last[me]].toLowerCase()} vs their {hands[s.last[their]].toLowerCase()}
-          </p>
-        </div>
-      ) : (
+      {!done && (
         <>
-          <h2>Best of three</h2>
-          <p>Rock beats scissors, scissors beat paper, paper beats rock.</p>
+          <div
+            className={'hand-prompt' + (waiting ? ' locked' : '')}
+            role="status"
+            aria-atomic="true"
+          >
+            <span>Hand {s.hands + 1} · First to 2 wins</span>
+            <h2 key={s.hands}>
+              <StatusIcon aria-hidden="true" size={22} />
+              {waiting ? hands[pick] + ' locked in' : 'Your move'}
+            </h2>
+            <p>
+              {waiting
+                ? 'Waiting for your opponent to choose…'
+                : opponentReady
+                  ? 'Your opponent is ready. Choose now!'
+                  : s.hands
+                    ? 'Pick again for the next hand.'
+                    : 'Choose a card. Both picks stay secret.'}
+            </p>
+          </div>
+          <div className="hand-options" role="group" aria-label="Choose your move">
+            {icons.map((Icon, i) => (
+              <button
+                key={i}
+                aria-pressed={pick === i}
+                disabled={waiting}
+                onClick={() => move({ choice: i })}
+              >
+                <Icon aria-hidden="true" />
+                {hands[i]}
+                <small>
+                  {pick === i ? '✓ Locked' : 'Beats ' + hands[(i + 2) % 3].toLowerCase()}
+                </small>
+              </button>
+            ))}
+          </div>
         </>
       )}
-      <div className="hand-options">
-        {icons.map((Icon, i) => (
-          <button
-            className={s.picks[me] === i ? 'selected' : ''}
-            key={i}
-            disabled={locked || done}
-            onClick={() => move({ choice: i })}
-          >
-            <Icon />
-            {hands[i]}
-          </button>
-        ))}
-      </div>
-      {!done && (
-        <b>
-          {locked
-            ? 'Choice locked. Waiting for your opponent…'
-            : s.picks[their] !== null
-              ? 'They’ve chosen. Make your pick!'
-              : 'Choose your hand'}
-        </b>
+      {last && (
+        <div className="hand-history" key={s.hands} role="status">
+          {[me, their].map((side, i) => {
+            const Icon = icons[last[side]]
+            return (
+              <div key={side}>
+                <Icon aria-hidden="true" size={24} />
+                <small>{i ? 'They' : 'You'} picked</small>
+                <b>{hands[last[side]]}</b>
+              </div>
+            )
+          })}
+          <div className="hand-outcome">
+            <small>Hand {s.hands}</small>
+            <strong>{outcome}</strong>
+          </div>
+        </div>
       )}
     </div>
   )

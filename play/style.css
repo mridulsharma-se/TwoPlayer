@@ -926,8 +926,7 @@ dialog h2 {
   place-items: center;
   box-shadow: 0 3px 0 var(--floor);
 }
-.ttt button:hover:enabled,
-.hand-options button:enabled:hover {
+.ttt button:hover:enabled {
   border-color: var(--primary);
 }
 .ttt svg {
@@ -1166,47 +1165,125 @@ dialog h2 {
   background: var(--primary);
 }
 .hands {
-  text-align: center;
   display: grid;
-  gap: 18px;
-}
-.hands p,
-.drawing p {
-  color: var(--muted);
+  gap: 16px;
+  width: min(100%, 480px);
   text-align: center;
 }
-.hand-options {
+.hand-prompt {
+  background: var(--accent);
+  color: var(--paper);
+  border-radius: 20px;
+  padding: 14px 8px;
+}
+.hand-prompt.locked {
+  background: var(--soft);
+  color: var(--ink);
+}
+.hand-prompt span {
+  font-size: 0.8rem;
+  font-weight: 850;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.hand-prompt h2 {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  margin: 10px 0;
+  gap: 8px;
+  margin: 4px 0;
+  font-size: clamp(1.42rem, 5vw, 1.85rem);
+  animation: rise 0.26s ease-out;
+}
+.hand-prompt p {
+  font-size: 0.94rem;
+}
+.hand-options,
+.hand-history {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
 }
 .hand-options button {
-  padding: 18px 0;
-  display: flex;
-  align-items: center;
-  flex-direction: column;
-  gap: 10px;
-  width: min(28%, 123px);
-  border-radius: 19px;
-  border: 2px solid var(--edge);
-  background: var(--soft);
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  font-size: 1.18rem;
+  border-radius: 20px;
+  padding: 16px 0;
+  background: var(--tint);
+  border: 2px solid transparent;
+  color: #211e45;
+  box-shadow: 0 4px var(--shade);
+}
+.hand-options button:first-child {
+  --tint: #ffe3d6;
+  --shade: #eca98d;
+}
+.hand-options button:nth-child(2) {
+  --tint: #d4f6eb;
+  --shade: #86d4bb;
+}
+.hand-options button:last-child {
+  --tint: #e9e2ff;
+  --shade: #bca9ff;
+}
+.hand-options small {
+  color: inherit;
+  font:
+    700 0.81rem 'Nunito Variable',
+    system-ui,
+    sans-serif;
 }
 .hand-options svg {
-  height: 50px;
-  width: 50px;
-  stroke-width: 1.7;
+  width: 48px;
+  height: 48px;
+  stroke-width: 1.65;
+  fill: #ffffff85;
 }
-.hand-options .selected {
-  background: var(--primary);
-  color: #211e45;
+.hand-options button[aria-pressed='true'] {
+  border-color: #593ad9;
+  box-shadow: 0 4px #593ad9;
 }
-.reveal {
-  animation: pop 0.25s ease-out;
+.hand-options button:disabled[aria-pressed='false'] {
+  opacity: 0.56;
+  filter: grayscale(0.7);
 }
-.reveal b {
-  font-size: 1.25rem;
+@media (hover: hover) {
+  .hand-options button:enabled:hover {
+    transform: translateY(-4px);
+    border-color: #593ad9;
+  }
+}
+.hand-history {
+  align-items: center;
+  background: var(--soft);
+  border-radius: 18px;
+  padding: 12px 4px;
+  gap: 0;
+  animation: rise 0.28s ease-out;
+}
+.hand-history div {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+}
+.hand-history .hand-outcome {
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--accent);
+  font: 560 1.15rem var(--font);
+}
+.hand-history small {
+  display: block;
+  font:
+    700 0.81rem 'Nunito Variable',
+    system-ui,
+    sans-serif;
+}
+.drawing p {
+  color: var(--muted);
+  text-align: center;
 }
 .navy {
   display: flex;
@@ -1659,24 +1736,37 @@ dialog h2 {
   .ttt {
     width: min(76%, 275px);
   }
-  .hand-options {
-    gap: 7px;
-    margin: 0;
-  }
-  .hand-options button {
-    width: 31%;
-    font-size: 0.9rem;
-  }
-  .hand-options svg {
-    width: 38px;
-    height: 38px;
-  }
   .hands {
-    margin: 14px 0;
     gap: 12px;
   }
-  .hands p {
-    font-size: 0.9rem;
+  .hand-prompt {
+    padding: 10px 5px;
+  }
+  .hand-prompt p {
+    font-size: 0.86rem;
+  }
+  .hand-options {
+    gap: 7px;
+  }
+  .hand-options button {
+    font-size: 1rem;
+    padding: 12px 0;
+    border-radius: 15px;
+  }
+  .hand-options svg {
+    width: 36px;
+    height: 36px;
+  }
+  .hand-options small {
+    font-size: clamp(0.69rem, 3vw, 0.8rem);
+    display: block;
+    text-wrap: balance;
+  }
+  .hand-history .hand-outcome {
+    font-size: 1rem;
+  }
+  .hand-history small {
+    font-size: 0.75rem;
   }
   .result button {
     font-size: 0.87rem;
@@ -2103,4 +2193,9 @@ dialog h2 {
     font-size: 0.84rem;
     gap: 4px;
   }
+}
+
+.room-switch button.pick-needed {
+  background: var(--primary);
+  color: #211e45;
 }

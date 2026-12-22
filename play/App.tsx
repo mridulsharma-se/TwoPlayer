@@ -425,6 +425,7 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
     requestAnimationFrame(() => switcher.current?.scrollIntoView({ block: 'start' }))
   }
   const next = () => (result || r.left ? send({ type: 'next' }) : show('next'))
+  const needsPick = state.kind === 'rps' && state.picks[me] === null && !result && !r.left
   const ownTurn =
     !result &&
     !r.left &&
@@ -451,9 +452,19 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
       </div>
       {compact && (
         <div ref={switcher} className="room-switch" role="group" aria-label="Room view">
-          <button aria-pressed={!chat} onClick={() => selectChat(false)}>
+          <button
+            className={chat && needsPick ? 'pick-needed' : undefined}
+            aria-pressed={!chat}
+            onClick={() => selectChat(false)}
+          >
             <Gamepad2 size={19} />
-            {chat && (result || r.left) ? 'Result' : chat && ownTurn ? 'Your turn' : 'Game'}
+            {chat && (result || r.left)
+              ? 'Result'
+              : chat && needsPick
+                ? 'Your move'
+                : chat && ownTurn
+                  ? 'Your turn'
+                  : 'Game'}
           </button>
           <button aria-pressed={chat} onClick={() => selectChat(true)}>
             <MessageCircle size={17} />
