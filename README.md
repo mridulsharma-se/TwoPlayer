@@ -1,6 +1,6 @@
 # TwoPlayers
 
-Pick a game, meet a stranger and chat as you play. No account, API key, database setup or third-party chat service is needed.
+Play 16 games with strangers or invite a friend to a private match. No account, API key, database setup or third-party chat service is needed.
 
 ## Deploy to Cloudflare
 
@@ -15,7 +15,7 @@ Use **Cloudflare Workers** for the entire app. The Worker serves the frontend, a
 | Setting | Value |
 | --- | --- |
 | Worker name | `twoplayer` (must match `wrangler.jsonc`) |
-| Production branch | `main` |
+| Production branch | `feat/arcade-refresh` for this release |
 | Root directory | Repository root |
 | Build command | `npm run build` |
 | Deploy command | `npx wrangler deploy` |
@@ -77,12 +77,28 @@ Open [localhost:3000](http://localhost:3000) in two tabs. Choose the same game i
 | Typing Race | Match the passage exactly after the countdown |
 | Battleship | Shuffle a fleet of three ships on a 7×7 grid and take turns firing |
 | Dots and Boxes | Complete squares on a 5×5 dot grid and earn another turn |
+| Five in a Row | Place stones on a 9×9 board and connect five in any direction |
+| Guess the Animal | Use clues and elimination to find three mystery animals |
+| Memory Match | Find the most pairs on a 4×4 grid. Matches grant another turn |
+| Triple Match | Race to find three identical tiles, first to five sets |
+| Checkers | English draughts with mandatory captures, multi-jumps and kings |
+| Mancala | Six pits per side, captures, extra turns and a final sweep |
+| Word Duel | Take turns picking letters and score across three secret words |
+| Sliding Race | Solve an identical 3×3 puzzle on separate boards |
 
 ## How multiplayer works
 
 React and TypeScript render the game and chat. The Worker and Node server share the same game rules and validate actions and turn order. Each player receives their own view over the `/play` WebSocket. Unrelated players receive aggregate counts. Each card counts connected players in that queue and active matches. People chatting after the round remain online and drop out of the game count until both accept a rematch.
 
-Each rematch swaps the starting player or roles. New opponent skips the previous player. A dropped connection has a 20-second grace period after the server detects it. Matchmaking always requires a second human player.
+Each rematch swaps the starting player or roles. New opponent skips the previous player. A dropped connection has a 20-second grace period after the server detects it. Public matchmaking always pairs two people.
+
+**Top picks** shows Chess, Draw and Guess, Tic-Tac-Toe and Connect Four while all queues and games are empty. **Popular now** replaces it with up to four occupied games in descending order of human activity. A larger queue breaks ties. The other games remain available below.
+
+**Play with a friend** creates a single-use link for the selected game. The host can also switch from public matchmaking via **Invite a friend**. Keep the host tab open. The link expires after 15 minutes and is invalidated by cancellation, a successful join or the loss of the host session. Anyone with the link can try to claim the seat. The invite code stays in the URL fragment and is only sent to the lobby on explicit acceptance. Both players keep chat, block, report and rematch controls.
+
+**Play with bot** becomes available after 10 seconds without a public match. The player can keep waiting. Choosing practice leaves the queue and loads a local opponent on demand. A real match that has already formed takes priority. All 16 games have practice support. Draw and Guess uses simple shape recognition for your outline and a small set of bot drawings. Practice has no chat and resets on reload. The human still counts as connected, while practice contributes nothing to public game counts, wait estimates or local match stats.
+
+To check all three flows, use two browsers. Join the same game in both, then try a fresh friend link. Finally leave one browser in the queue for 10 seconds, choose practice and return using **Find a player**.
 
 ## Alternative Node hosting
 
@@ -124,4 +140,4 @@ Players can opt into **Accept any game** from the waiting screen. They stay coun
 
 Typical wait is the median of up to 60 recent completed searches, using the earlier player's wait in each match. It appears only with at least 10 samples in the last 30 minutes for that game or the flexible queue. It excludes cancelled searches and is an estimate, not a countdown. Samples live in memory and reset on lobby restart or hibernation.
 
-My stats uses local storage on this browser. Each new room counts as an encounter, even if the same stranger returns in a later room. Completed rounds count towards favourite game and win rate. A shared Draw and Guess win counts for both players. A non-win ends a streak. Time counts while the tab is visible and both players are connected in an unfinished game. The last 64 random room IDs and round counters prevent duplicate results on reconnect. Stats contain no messages or opponent names.
+My stats uses local storage on this browser. Each new public room counts as an encounter, even if the same stranger returns in a later room. Completed rounds count towards favourite game and win rate. A shared Draw and Guess win counts for both players. A non-win ends a streak. Time counts while the tab is visible and both players are connected in an unfinished game. The last 64 random room IDs and round counters prevent duplicate results on reconnect. Stats contain no messages or opponent names.

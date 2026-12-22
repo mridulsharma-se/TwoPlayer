@@ -1,3 +1,5 @@
+import type { Classics } from './classics.ts'
+import type { Animal, MemoryGame, Triple } from './puzzles.ts'
 export const catalog = {
   chess: {
     name: 'Chess',
@@ -34,6 +36,46 @@ export const catalog = {
     rules:
       'Shuffle your fleet of three ships (lengths 4, 3 and 2), then confirm. Take turns firing one shot on the enemy grid. Sink all three ships to win.',
   },
+  five: {
+    name: 'Five in a Row',
+    rules:
+      'Take turns placing stones on the board. Connect five or more of your colour in a straight line, including diagonals.',
+  },
+  animal: {
+    name: 'Guess the Animal',
+    rules:
+      'Take turns picking the mystery animal. Each miss reveals another clue. A correct guess wins a point and the other player starts the next puzzle. First to three wins.',
+  },
+  memory: {
+    name: 'Memory Match',
+    rules:
+      'Flip two cards. Keep matching pairs and take another turn. A missed pair stays visible until the next player picks any unmatched card. Collect the most pairs to win.',
+  },
+  triple: {
+    name: 'Triple Match',
+    rules:
+      'Both players race at once. Find the three tiles with exactly the same shape and colour. Tap again to deselect. Each set wins a point and deals a new board. First to five wins.',
+  },
+  checkers: {
+    name: 'Checkers',
+    rules:
+      'Move diagonally forward on dark squares. Jumps are mandatory. Keep jumping with the same piece when possible. Reach the far edge to crown a king that can move both ways. Leave your opponent without a move to win.',
+  },
+  mancala: {
+    name: 'Mancala',
+    rules:
+      'Choose a pit on your bottom row. Sow one stone per pit counterclockwise, skipping their store. Finish in your store for another turn, or in an empty pit of yours to capture its opposite stones. An empty row ends play. Most stones wins.',
+  },
+  word: {
+    name: 'Word Duel',
+    rules:
+      'Take turns guessing one letter. Score a point for each letter revealed and a bonus point for finishing a word. The highest score after three words wins.',
+  },
+  slide: {
+    name: 'Sliding Race',
+    rules:
+      'Race on identical scrambled boards. Tap a tile next to the empty space to slide it. Arrange 1 through 8 in order, with the gap at the bottom right, before your opponent.',
+  },
   dots: {
     name: 'Dots and Boxes',
     rules:
@@ -47,6 +89,8 @@ export type Side = 0 | 1
 export type Pair<T> = [T, T]
 export type Move =
   | { cell: number }
+  | { checker: number; landing: number }
+  | { trio: number[]; stage: number }
   | { from: string; to: string; promotion?: string }
   | { choice: number }
   | { text: string }
@@ -59,6 +103,9 @@ export type Move =
   | { swapWord: true }
 export type Action =
   | { type: 'join'; game: Game }
+  | { type: 'host'; game: Game }
+  | { type: 'accept'; game: Game; code: string }
+  | { type: 'practice' }
   | { type: 'flex'; accept: boolean }
   | { type: 'leave' | 'cancel' | 'next' | 'rematch' | 'resign' | 'block' | 'typing' | 'ping' }
   | { type: 'report'; reason: string }
@@ -90,7 +137,7 @@ export type Counts = { online: number; active: Record<Game, number>; waiting: Re
 export const other = (side: Side): Side => (side === 0 ? 1 : 0)
 export type Outcome = { winner: Side | 'both' | 'none' | 'tie'; detail: string }
 export type Base = { result?: Outcome; turn: Side }
-export type Grid = { kind: 'tic' | 'four'; cells: number[]; last?: number; win?: number[] }
+export type Grid = { kind: 'tic' | 'four' | 'five'; cells: number[]; last?: number; win?: number[] }
 export type Dots = { kind: 'dots'; edges: number[]; boxes: number[]; scores: Pair<number> }
 export type ChessState = {
   kind: 'chess'
@@ -131,8 +178,22 @@ export type Ships = {
   ready: Pair<boolean>
   last?: number
 }
-export type State = Base & (Grid | Dots | ChessState | TypeState | Rps | Draw | Ships)
+export type State = Base &
+  (
+    | Grid
+    | Dots
+    | ChessState
+    | TypeState
+    | Rps
+    | Draw
+    | Ships
+    | Animal
+    | MemoryGame
+    | Triple
+    | Classics
+  )
 export type RoomView = {
+  privateMatch?: boolean
   id: string
   game: Game
   round: number
@@ -146,7 +207,13 @@ export type RoomView = {
   state: State
   reported: boolean
 }
+export type Invite = { code: string; game: Game; expires: number }
+export const botDelay = 10_000
+export const inviteDuration = 15 * 60_000
 export type View = Counts & {
+  botAt?: number
+  invite?: Invite
+  practice?: Game
   queue?: Game
   flexible?: boolean
   typicalWait?: number

@@ -1,3 +1,6 @@
+import { createClassic, playClassic } from './classics.ts'
+import { alphabet } from '../play/classics.ts'
+import { createPuzzle, playPuzzle } from './puzzles.ts'
 import { Chess } from 'chess.js'
 import { boxEdges, other, palette } from '../play/catalog.ts'
 import type { Game, State, Side, Line, Pair, Grid, Move, Draw } from '../play/catalog.ts'
@@ -39,6 +42,17 @@ export function fleet() {
 
 export function createGame(game: Game, now: number): State {
   switch (game) {
+    case 'checkers':
+    case 'mancala':
+    case 'word':
+    case 'slide':
+      return createClassic(game, now)
+    case 'animal':
+    case 'memory':
+    case 'triple':
+      return createPuzzle(game)
+    case 'five':
+      return { kind: game, turn: 0, cells: zeros(81) }
     case 'tic':
     case 'four':
       return { kind: game, turn: 0, cells: zeros(game === 'tic' ? 9 : 42) }
@@ -75,6 +89,17 @@ export function createGame(game: Game, now: number): State {
 // Only project information a player is allowed to see, even after a reconnect.
 export function visibleState(s: State, me: Side): State {
   switch (s.kind) {
+    case 'word':
+      return {
+        ...s,
+        word: s.result
+          ? s.word
+          : Array.from(s.word, (c) => (s.guesses.includes(alphabet.indexOf(c)) ? c : '_')).join(''),
+      }
+    case 'animal':
+      return { ...s, answer: s.result ? s.answer : -1 }
+    case 'memory':
+      return { ...s, deck: s.deck.map((v, i) => (s.owners[i] || s.open.includes(i) ? v : -1)) }
     case 'chess':
       return { ...s, history: [] }
     case 'draw':
@@ -103,9 +128,9 @@ export function visibleState(s: State, me: Side): State {
   }
 }
 
-function winningLine(s: Grid, cell: number) {
-  const w = s.kind === 'tic' ? 3 : 7,
-    n = s.kind === 'tic' ? 3 : 4
+export function winningLine(s: Grid, cell: number) {
+  const w = s.kind === 'tic' ? 3 : s.kind === 'five' ? 9 : 7,
+    n = s.kind === 'tic' ? 3 : s.kind === 'five' ? 5 : 4
   for (const [dx, dy] of [
     [0, 1],
     [1, 0],
@@ -181,9 +206,20 @@ export function play(s: State, me: Side, m: Move, now: number): boolean {
   if (s.result || !m || typeof m !== 'object') return false
   const them = other(me)
   switch (s.kind) {
+    case 'checkers':
+    case 'mancala':
+    case 'word':
+    case 'slide':
+      return playClassic(s, me, m, now)
+    case 'animal':
+    case 'memory':
+    case 'triple':
+      return playPuzzle(s, me, m)
     case 'tic':
+    case 'five':
     case 'four': {
-      if (s.turn !== me || !('cell' in m) || !valid(m.cell, s.kind === 'tic' ? 9 : 7)) return false
+      if (s.turn !== me || !('cell' in m) || !valid(m.cell, s.kind === 'four' ? 7 : s.cells.length))
+        return false
       let i = m.cell
       if (s.kind === 'four') while (i + 7 < 42 && s.cells[i + 7] === 0) i += 7
       if (s.cells[i]) return false
@@ -191,7 +227,15 @@ export function play(s: State, me: Side, m: Move, now: number): boolean {
       s.last = i
       s.win = winningLine(s, i)
       if (s.win)
-        s.result = { winner: me, detail: s.kind === 'tic' ? 'Three in a row!' : 'Four connected!' }
+        s.result = {
+          winner: me,
+          detail:
+            s.kind === 'tic'
+              ? 'Three in a row!'
+              : s.kind === 'five'
+                ? 'Five in a row!'
+                : 'Four connected!',
+        }
       else if (s.cells.every(Boolean)) s.result = { winner: 'tie', detail: 'The board is full.' }
       s.turn = them
       return true

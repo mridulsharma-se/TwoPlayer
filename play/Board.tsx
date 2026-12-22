@@ -1,3 +1,5 @@
+import { CheckerBoard, MancalaBoard, WordBoard, SlidingBoard } from './ClassicsBoards'
+import { FiveBoard, AnimalBoard, MemoryBoard, TripleBoard } from './PuzzleBoards'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
 import { Chess } from 'chess.js'
@@ -687,7 +689,18 @@ function Sketch({
 export function Board({ guess, latest, state: s, me, move, myTurn, offset }: Props) {
   const done = !!s.result
   const turnGame =
-    ['tic', 'four', 'dots', 'chess'].includes(s.kind) ||
+    [
+      'tic',
+      'four',
+      'five',
+      'checkers',
+      'mancala',
+      'word',
+      'memory',
+      'animal',
+      'dots',
+      'chess',
+    ].includes(s.kind) ||
     (s.kind === 'ships' && s.ready.every(Boolean))
   return (
     <>
@@ -698,6 +711,14 @@ export function Board({ guess, latest, state: s, me, move, myTurn, offset }: Pro
         </div>
       )}
       {s.kind === 'chess' && <ChessBoard s={s} me={me} move={move} enabled={myTurn} />}
+      {s.kind === 'checkers' && <CheckerBoard s={s} me={me} move={move} />}
+      {s.kind === 'mancala' && <MancalaBoard s={s} me={me} move={move} />}
+      {s.kind === 'word' && <WordBoard s={s} me={me} move={move} />}
+      {s.kind === 'slide' && <SlidingBoard s={s} me={me} move={move} offset={offset} />}
+      {s.kind === 'five' && <FiveBoard s={s} me={me} move={move} />}
+      {s.kind === 'animal' && <AnimalBoard s={s} me={me} move={move} />}
+      {s.kind === 'memory' && <MemoryBoard s={s} me={me} move={move} />}
+      {s.kind === 'triple' && <TripleBoard key={s.stage} s={s} me={me} move={move} />}
       {s.kind === 'tic' && (
         <div className="ttt">
           {s.cells.map((v, i) => (

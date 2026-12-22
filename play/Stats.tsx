@@ -53,7 +53,7 @@ export function useStats(room?: RoomView, online = false) {
     if (!id || !game || !round) return
     update((s) => {
       if (!Object.hasOwn(s.rounds, id)) {
-        s.met++
+        if (!room?.privateMatch) s.met++
         // Keep only recent random room IDs to deduplicate reconnects.
         const keys = Object.keys(s.rounds)
         if (keys.length >= 64) delete s.rounds[keys[0]]
@@ -68,7 +68,7 @@ export function useStats(room?: RoomView, online = false) {
         s.longest = Math.max(s.longest, ++s.streak)
       } else s.streak = 0
     })
-  }, [id, game, round, winner, me])
+  }, [id, game, round, winner, me, room?.privateMatch])
   const playing = !!(online && room?.present && !room.left && !room.state.result)
   useEffect(() => {
     if (!playing) return
@@ -124,8 +124,9 @@ export function StatsPanel() {
         ))}
       </dl>
       <p>
-        Saved in this browser. Each new room counts as one encounter. Rematches count as games once
-        finished. Time counts while the game is visible and both players are connected.
+        Saved in this browser. Only public matches count as strangers. Bot practice is excluded.
+        Rematches count as games once finished. Time counts while the game is visible and both
+        players are connected.
       </p>
     </>
   )

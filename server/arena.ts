@@ -1,5 +1,15 @@
-import { ids, isGame, other, reasons } from '../play/catalog.ts'
-import type { Command, Counts, Game, Message, Pair, Side, State, View } from '../play/catalog.ts'
+import { botDelay, inviteDuration, ids, isGame, other, reasons } from '../play/catalog.ts'
+import type {
+  Invite,
+  Command,
+  Counts,
+  Game,
+  Message,
+  Pair,
+  Side,
+  State,
+  View,
+} from '../play/catalog.ts'
 import { createGame, finishSketch, pick, play, tick, visibleState } from './games.ts'
 
 type Player = {
@@ -11,6 +21,9 @@ type Player = {
   queue?: Game
   flexible?: boolean
   since?: number
+  botAt?: number
+  invite?: Invite
+  practice?: Game
   room?: string
   avoid?: string
   chats: number[]
@@ -20,6 +33,7 @@ type Player = {
   typingUntil: number
 }
 type Room = {
+  privateMatch?: boolean
   id: string
   players: Pair<string>
   devices: Pair<string>
@@ -77,6 +91,9 @@ export function leave(l: Arena, id: string) {
     else r.left = true
   }
   delete p.room
+  delete p.botAt
+  delete p.invite
+  delete p.practice
   delete p.queue
   delete p.flexible
   delete p.since
@@ -117,8 +134,9 @@ export function counts(l: Arena, now: number): Counts {
 }
 export function view(l: Arena, id: string, now: number, totals = counts(l, now)): View {
   const p = l.players[id]
-  const v: View = { ...totals, queue: p?.queue, now }
+  const v: View = { ...totals, queue: p?.queue, invite: p?.invite, practice: p?.practice, now }
   if (p?.queue) {
+    v.botAt = p.botAt ?? (p.since ?? now) + botDelay
     v.flexible = !!p.flexible
     const samples = l.waits?.[p.flexible ? 'any' : p.queue]
       ?.filter((x) => now - x.at < 1800000)
@@ -136,6 +154,7 @@ export function view(l: Arena, id: string, now: number, totals = counts(l, now))
     const present = !r.left && !!peer && online(peer, now)
     v.room = {
       id: r.id,
+      privateMatch: r.privateMatch,
       round: r.round,
       game: r.game,
       me,
@@ -180,12 +199,24 @@ function match(l: Arena, id: string, now: number) {
     samples.push({ at: now, seconds: Math.max(0, (now - earlier.since) / 1000) })
     if (samples.length > 60) samples.shift()
   }
+  pair(l, id, opponent, game, now, false)
+}
+
+function pair(
+  l: Arena,
+  id: string,
+  opponent: string,
+  game: Game,
+  now: number,
+  privateMatch: boolean,
+) {
   const players: Pair<string> = Math.random() < 0.5 ? [id, opponent] : [opponent, id]
   const names: Pair<string> = [nickname(), nickname()]
   if (names[0] === names[1]) names[1] = 'Mochi Cat'
   const roomId = crypto.randomUUID()
   l.rooms[roomId] = {
     id: roomId,
+    privateMatch,
     players,
     devices: [l.players[players[0]].device, l.players[players[1]].device],
     names,
@@ -199,9 +230,7 @@ function match(l: Arena, id: string, now: number) {
   }
   for (const key of players) {
     const player = l.players[key]
-    delete player.queue
-    delete player.since
-    delete player.flexible
+    leave(l, key)
     delete player.avoid
     player.room = roomId
     player.recent = []
@@ -277,7 +306,42 @@ export function act(l: Arena, id: string, cmd: Command, now: number): Effects {
   if (!p || !cmd || typeof cmd !== 'object') return {}
   if (cmd.type === 'ping') return {}
   if (cmd.type === 'cancel') {
-    if (p.queue || (p.room && !cmd.room)) leave(l, id)
+    if (p.queue || p.invite || p.practice || (p.room && !cmd.room)) leave(l, id)
+    return {}
+  }
+  // A real match wins any race with the practice or invitation button.
+  if (cmd.type === 'practice') {
+    if (!p.queue || p.room || now < (p.botAt ?? (p.since ?? now) + botDelay)) return {}
+    const game = p.queue
+    leave(l, id)
+    p.practice = game
+    return {}
+  }
+  if (cmd.type === 'host' || cmd.type === 'accept') {
+    if (p.room || !isGame(cmd.game)) return {}
+    if (!allowed(p.joins, now, 12, 30000))
+      return { notice: 'Too many invitations. Try again in a moment.' }
+    if (cmd.type === 'host') {
+      leave(l, id)
+      p.invite = { code: crypto.randomUUID(), game: cmd.game, expires: now + inviteDuration }
+      return {}
+    }
+    const invalid = { notice: 'Invite unavailable. Ask your friend for a new link.' }
+    if (typeof cmd.code !== 'string' || cmd.code.length !== 36) return invalid
+    const host = Object.keys(l.players).find((key) => l.players[key].invite?.code === cmd.code)
+    if (!host || host === id) return invalid
+    const peer = l.players[host]
+    if (
+      !peer.invite ||
+      peer.invite.game !== cmd.game ||
+      peer.invite.expires <= now ||
+      peer.room ||
+      !online(peer, now) ||
+      l.blocks[p.device]?.includes(peer.device) ||
+      l.blocks[peer.device]?.includes(p.device)
+    )
+      return invalid
+    pair(l, id, host, cmd.game, now, true)
     return {}
   }
   if (cmd.type === 'flex') {
@@ -293,7 +357,9 @@ export function act(l: Arena, id: string, cmd: Command, now: number): Effects {
     if (p.room || !isGame(cmd.game) || p.queue === cmd.game) return {}
     if (!allowed(p.joins, now, 12, 30000))
       return { notice: 'Too many searches. Try again in a moment.' }
+    leave(l, id)
     delete p.avoid
+    p.botAt = now + botDelay
     p.queue = cmd.game
     p.since = now
     delete p.flexible
@@ -311,6 +377,7 @@ export function act(l: Arena, id: string, cmd: Command, now: number): Effects {
     leave(l, id)
     if (cmd.type === 'next') {
       p.avoid = target
+      p.botAt = now + botDelay
       p.queue = r.game
       p.since = now
       match(l, id, now)

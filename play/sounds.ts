@@ -38,10 +38,41 @@ export function chime(...tones: number[]) {
 }
 
 // Use confirmed actions so chat, presence updates and rejected moves stay quiet.
-export function playMove(before: RoomView, after: RoomView) {
+export function playMove(before: Pick<RoomView, 'state'>, after: Pick<RoomView, 'state' | 'me'>) {
   const a = before.state,
     b = after.state
   switch (b.kind) {
+    case 'checkers':
+      if (a.kind === 'checkers' && a.last !== b.last) note(490, 185, 0.115, 'triangle')
+      break
+    case 'mancala':
+      if (a.kind === 'mancala' && a.pits.some((n, i) => n !== b.pits[i])) chime(590, 670, 810)
+      break
+    case 'word':
+      if (a.kind === 'word' && a.guesses.length !== b.guesses.length) note(330, 700, 0.14)
+      break
+    case 'slide':
+      if (a.kind === 'slide' && a.count[after.me] !== b.count[after.me])
+        note(780, 480, 0.08, 'triangle')
+      break
+    case 'five':
+      if (a.kind === 'five' && a.last !== b.last) note(640, 160, 0.095, 'triangle')
+      break
+    case 'memory':
+      if (a.kind === 'memory' && a.open.length !== b.open.length) {
+        if (!b.open.length) chime(550, 825)
+        else note(460, 750, 0.09)
+      }
+      break
+    case 'animal':
+      if (a.kind === 'animal' && a.turn !== b.turn) {
+        if (a.solved.length !== b.solved.length) chime(560, 720, 880)
+        else chime(390, 320)
+      }
+      break
+    case 'triple':
+      if (a.kind === 'triple' && a.stage !== b.stage) chime(610, 780, 980)
+      break
     case 'chess':
       if (a.kind === 'chess' && a.fen !== b.fen) {
         note(760, 220, 0.065, 'triangle')

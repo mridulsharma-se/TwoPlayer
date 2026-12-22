@@ -16,14 +16,14 @@ function room(game: Game = 'tic') {
 }
 const move = (s: State, m: Move) => assert.equal(play(s, s.turn, m, 500), true)
 
-test('All eight queues are separate, private and count current participants', () => {
+test('All game queues are separate, private and count current participants', () => {
   const l = empty()
   for (const g of ids) {
     connect(l, g, g, 100)
     act(l, g, { type: 'join', game: g }, 100)
   }
   assert.equal(Object.keys(l.rooms).length, 0)
-  assert.equal(counts(l, 101).online, 8)
+  assert.equal(counts(l, 101).online, ids.length)
   for (const g of ids) {
     assert.equal(counts(l, 101).waiting[g], 1)
     connect(l, g + '2', g + '2', 102)
@@ -33,7 +33,7 @@ test('All eight queues are separate, private and count current participants', ()
     assert.equal(view(l, g, 102).room?.id, view(l, g + '2', 102).room?.id)
     assert.equal(view(l, g, 102).room?.state.kind, g)
   }
-  assert.equal(new Set(ids.map((g) => view(l, g, 102).room?.id)).size, 8)
+  assert.equal(new Set(ids.map((g) => view(l, g, 102).room?.id)).size, ids.length)
   act(l, 'tic', { type: 'chat', room: l.players.chess.room, text: 'wrong room' }, 103)
   assert.equal(view(l, 'chess', 104).room?.messages.length, 0)
   assert.equal(view(l, 'tic', 104).room?.messages.length, 0)

@@ -40,7 +40,7 @@ export async function exerciseGames(origin: string) {
   const stranger = client(origin)
   await stranger.wait((x) => x.online === 1)
   let a = client(origin)
-  const b = client(origin)
+  let b = client(origin)
   await Promise.all([a, b].map((c) => c.wait((x) => x.online === 3)))
   a.push({ type: 'join', game: 'chess' })
   b.push({ type: 'join', game: 'tic' })
@@ -50,7 +50,29 @@ export async function exerciseGames(origin: string) {
   await Promise.all([a, b].map((c) => c.wait((v) => v.room?.game === 'chess')))
   for (const c of [a, b]) c.push({ type: 'leave' })
   await Promise.all([a, b].map((c) => c.wait((v) => !v.room && !v.queue)))
-  for (const game of ids) {
+  a.push({ type: 'host', game: 'memory' })
+  const invite = (await a.wait((v) => !!v.invite)).invite!
+  assert(!stranger.events.some((v) => JSON.stringify(v).includes(invite.code)))
+  b.push({ type: 'accept', game: 'memory', code: invite.code })
+  const invited = await a.wait((v) => !!v.room?.privateMatch)
+  await b.wait((v) => v.room?.id === invited.room!.id)
+  a.push({ type: 'chat', text: 'friends only' })
+  await b.wait((v) => v.room?.messages[0]?.text === 'friends only')
+  assert(!stranger.events.some((v) => JSON.stringify(v).includes('friends only')))
+  a.push({ type: 'leave' })
+  await b.wait((v) => !!v.room?.left)
+  b.push({ type: 'leave' })
+  await b.wait((v) => !v.room)
+  // Use fresh players for the full catalogue to stay within join throttling.
+  for (const [index, game] of ids.entries()) {
+    if (index % 8 === 0) {
+      a.s.close()
+      b.s.close()
+      await stranger.wait((v) => v.online === 1)
+      a = client(origin)
+      b = client(origin)
+      await Promise.all([a, b].map((c) => c.wait((v) => v.online === 3)))
+    }
     a.push({ type: 'join', game })
     await stranger.wait((x) => x.waiting[game] === 1)
     b.push({ type: 'join', game })
@@ -67,6 +89,67 @@ export async function exerciseGames(origin: string) {
       second.push({ type: 'chat', text: 'good luck' })
       const blocked = await second.wait((v) => !!v.notice?.includes('already sent'))
       assert.equal(blocked.room!.messages.length, 1)
+    }
+    if (game === 'checkers') {
+      first.push({ type: 'move', move: { checker: 40, landing: 33 } })
+      await second.wait((v) => v.room?.state.kind === 'checkers' && v.room.state.last === 33)
+    }
+    if (game === 'mancala') {
+      first.push({ type: 'move', move: { cell: 2 } })
+      await second.wait(
+        (v) =>
+          v.room?.state.kind === 'mancala' && v.room.state.pits[6] === 1 && v.room.state.turn === 0,
+      )
+    }
+    if (game === 'word') {
+      first.push({ type: 'move', move: { cell: 0 } })
+      await second.wait(
+        (v) =>
+          v.room?.state.kind === 'word' &&
+          v.room.state.guesses[0] === 0 &&
+          /^[A_]+$/.test(v.room.state.word),
+      )
+    }
+    if (game === 'slide') {
+      const s = left.room!.state
+      assert(s.kind === 'slide')
+      await new Promise((r) => setTimeout(r, Math.max(0, s.start - Date.now() + 125)))
+      const gap = s.boards[0].indexOf(0)
+      first.push({ type: 'move', move: { cell: gap >= 3 ? gap - 3 : gap + 3 } })
+      await second.wait(
+        (v) =>
+          v.room?.state.kind === 'slide' &&
+          v.room.state.count[0] === 1 &&
+          v.room.state.count[1] === 0,
+      )
+    }
+    if (game === 'five') {
+      first.push({ type: 'move', move: { cell: 40 } })
+      await second.wait((v) => v.room?.state.kind === 'five' && v.room.state.cells[40] === 1)
+    }
+    if (game === 'memory') {
+      first.push({ type: 'move', move: { cell: 0 } })
+      await second.wait(
+        (v) =>
+          v.room?.state.kind === 'memory' && v.room.state.deck.filter((n) => n !== -1).length === 1,
+      )
+    }
+    if (game === 'animal') {
+      first.push({ type: 'move', move: { cell: 1 } })
+      await second.wait(
+        (v) =>
+          v.room?.state.kind === 'animal' && v.room.state.turn === 1 && v.room.state.answer === -1,
+      )
+    }
+    if (game === 'triple') {
+      const s = left.room!.state
+      assert(s.kind === 'triple')
+      const index = s.tiles.find((t) => s.tiles.filter((v) => v === t).length === 3)
+      second.push({
+        type: 'move',
+        move: { stage: 0, trio: s.tiles.flatMap((v, i) => (v === index ? [i] : [])) },
+      })
+      await first.wait((v) => v.room?.state.kind === 'triple' && v.room.state.scores[1] === 1)
     }
     if (game === 'four') {
       first.push({ type: 'move', move: { cell: 3 } })

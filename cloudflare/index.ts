@@ -21,7 +21,7 @@ export default {
     if (request.headers.get('Origin') !== url.origin)
       return new Response('Forbidden', { status: 403 })
 
-    // All eight queues share one coordinator, regardless of the visitor's edge.
+    // All queues share one coordinator, regardless of the visitor's edge.
     return env.LOBBY.getByName('main').fetch(request)
   },
 } satisfies ExportedHandler<Env>

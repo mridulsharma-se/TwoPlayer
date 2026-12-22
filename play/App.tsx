@@ -1,8 +1,11 @@
-'use client'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Ban,
+  Bot,
+  UserRoundPlus,
+  Sparkles,
+  Flame,
   ChartNoAxesColumn,
   CircleHelp,
   Flag,
@@ -26,7 +29,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react'
-import { catalog, ids, other, reasons } from './catalog'
+import { botDelay, catalog, ids, other, reasons } from './catalog'
 import type { Action, Game, RoomView, View } from './catalog'
 import { useStats, StatsPanel } from './Stats'
 import { Buddies, Seats, Confetti, WaitingExtras } from './Arcade'
@@ -34,7 +37,13 @@ import { chime, enableSound, playMove } from './sounds'
 import { useArena } from './useArena'
 import { Board } from './Board'
 
+import { FriendRoom, FriendPicker, useInvitation } from './Invite'
+import { topGames } from './lobby'
+import './collection.css'
+const Practice = lazy(() => import('./Practice'))
+
 type DialogKind =
+  | 'friend'
   | 'stats'
   | 'help'
   | 'privacy'
@@ -97,7 +106,13 @@ function How() {
         <Users />
         <p>
           <b>Meet one opponent</b>We’ll match you with a stranger who picked the same game. You each
-          get a nickname for the room.
+          get a nickname for the room. After 10 seconds you can also choose a practice bot.
+        </p>
+      </div>
+      <div>
+        <UserRoundPlus />
+        <p>
+          <b>Invite a friend</b>Choose Play with a friend to share a private, single-use game link.
         </p>
       </div>
       <div>
@@ -111,6 +126,62 @@ function How() {
   )
 }
 function Home({ view, choose, show }: { view?: View; choose: (g: Game) => void; show: Show }) {
+  // Keep a live update from moving the game under a pointer mid-tap.
+  const [held, hold] = useState<Game[]>()
+  useEffect(() => {
+    if (!held) return
+    const release = () => requestAnimationFrame(() => hold(undefined))
+    window.addEventListener('pointerup', release)
+    window.addEventListener('pointercancel', release)
+    window.addEventListener('blur', release)
+    return () => {
+      window.removeEventListener('pointerup', release)
+      window.removeEventListener('pointercancel', release)
+      window.removeEventListener('blur', release)
+    }
+  }, [held])
+  const top = held ?? topGames(view)
+  const live = !!view?.active[top[0]]
+  const heading = live ? 'Popular now' : 'Top picks'
+  const cards = (games: Game[], title: string, featured: boolean) => (
+    <section className="games" aria-label={title} data-size={games.length}>
+      {games.map((g) => {
+        const count = view?.active[g]
+        return (
+          <button
+            key={g}
+            className={'card ' + g}
+            onPointerDown={() => hold(top)}
+            onClick={() => choose(g)}
+          >
+            <span className="picture">
+              <img
+                loading={featured ? 'eager' : 'lazy'}
+                decoding="async"
+                draggable={false}
+                alt=""
+                src={'/games/' + g + '.webp'}
+              />
+              {!!view?.waiting[g] && <span className="queue-badge">{view.waiting[g]} waiting</span>}
+            </span>
+            <span className="card-body">
+              <span>
+                <strong>{catalog[g].name}</strong>
+                <small>
+                  <span className={'dot ' + (count ? '' : 'quiet')} />
+                  {count?.toLocaleString() ?? '–'}{' '}
+                  {count === 1 ? 'active player' : 'active players'}
+                </small>
+              </span>
+              <span className="play">
+                <Play size={18} strokeWidth={2.5} fill="currentColor" />
+              </span>
+            </span>
+          </button>
+        )
+      })}
+    </section>
+  )
   function surprise() {
     const queued = ids.filter((g) => view?.waiting[g])
     const options = queued.length ? queued : ids
@@ -122,33 +193,29 @@ function Home({ view, choose, show }: { view?: View; choose: (g: Game) => void; 
         <h1>
           Find your <span>player two.</span>
         </h1>
-        <p>Pick a game. Match with a stranger. Chat as you play.</p>
+        <p>Pick a game. Meet a stranger or invite a friend.</p>
       </section>
-      <section className="games" aria-label="Choose a game">
-        {ids.map((g) => {
-          const count = view?.active[g]
-          return (
-            <button key={g} className={'card ' + g} onClick={() => choose(g)}>
-              <span className="picture">
-                <img draggable={false} alt="" src={'/games/' + g + '.webp'} />
-              </span>
-              <span className="card-body">
-                <span>
-                  <strong>{catalog[g].name}</strong>
-                  <small>
-                    <span className={'dot ' + (count ? '' : 'quiet')} />
-                    {count?.toLocaleString() ?? '–'}{' '}
-                    {count === 1 ? 'active player' : 'active players'}
-                  </small>
-                </span>
-                <span className="play">
-                  <Play size={18} strokeWidth={2.5} fill="currentColor" />
-                </span>
-              </span>
-            </button>
-          )
-        })}
-      </section>
+
+      <div className="collection-bar row between">
+        <h2 className="row">
+          {live ? <Flame /> : <Sparkles />}
+          {heading}
+        </h2>
+        <button className="secondary invite-friend" onClick={() => show('friend')}>
+          <UserRoundPlus />
+          Play with a friend
+        </button>
+      </div>
+      {cards(top, heading, true)}
+      <div className="collection-bar row between">
+        <h2>More games</h2>
+        <span>{ids.length - top.length} games</span>
+      </div>
+      {cards(
+        ids.filter((g) => !top.includes(g)),
+        'More games',
+        false,
+      )}
       <div className="quick">
         <button className="primary shuffle" onClick={surprise}>
           <Shuffle />
@@ -179,21 +246,26 @@ function Home({ view, choose, show }: { view?: View; choose: (g: Game) => void; 
   )
 }
 function Waiting({
+  offset,
   game,
   cancel,
   active,
   view,
   send,
 }: {
+  offset: number
   view?: View
   send: Send
   game: Game
   cancel: () => void
   active: number
 }) {
-  const [seconds, set] = useState(0)
+  const [now, set] = useState(Date.now)
+  const delay = botDelay / 1000
+  const left = view?.botAt === undefined ? delay : Math.ceil((view.botAt - now - offset) / 1000)
+  const seconds = Math.max(0, delay - left)
   useEffect(() => {
-    const t = setInterval(() => set((n) => n + 1), 1000)
+    const t = setInterval(() => set(Date.now()), 1000)
     return () => clearInterval(t)
   }, [])
   return (
@@ -213,7 +285,7 @@ function Waiting({
         <div className="meta">
           <span className="dot" />
           {view?.flexible
-            ? 'All 8 games'
+            ? 'All ' + ids.length + ' games'
             : active + ' active ' + (active === 1 ? 'player' : 'players')}{' '}
           · {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
         </div>
@@ -234,6 +306,27 @@ function Waiting({
           </label>
           <button onClick={cancel} className="secondary">
             Cancel search
+          </button>
+        </div>
+        {view?.flexible && (
+          <small className="chosen-game">Invite or practise in {catalog[game].name}</small>
+        )}
+        <div className="extra-play">
+          <button
+            className="secondary"
+            disabled={!view?.queue}
+            onClick={() => send({ type: 'host', game })}
+          >
+            <UserRoundPlus />
+            Invite a friend
+          </button>
+          <button
+            className={left > 0 ? 'bot-timer' : 'primary'}
+            disabled={left > 0 || !view?.queue}
+            onClick={() => send({ type: 'practice' })}
+          >
+            <Bot size={18} />
+            {left > 0 ? 'Bot option in ' + left + 's' : 'Play with bot'}
           </button>
         </div>
         <WaitingExtras />
@@ -385,6 +478,36 @@ function Chat({
     </aside>
   )
 }
+function seatLabel(r: RoomView, side: RoomView['me']) {
+  if (side !== r.me && r.left) return 'Left'
+  if (side !== r.me && !r.present) return 'Reconnecting'
+  const s = r.state
+  switch (s.kind) {
+    case 'checkers':
+      return side ? 'Black' : 'Red'
+    case 'chess':
+      return side ? 'Black' : 'White'
+    case 'tic':
+      return side ? 'O' : 'X'
+    case 'four':
+      return side ? 'Yellow' : 'Red'
+    case 'five':
+      return side ? 'Blue' : 'Coral'
+    case 'slide':
+      return s.count[side] + ' moves'
+    case 'mancala':
+      return s.pits[6 + 7 * side] + ' stones'
+    case 'draw':
+      return side === s.turn ? 'Artist' : 'Guesser'
+    case 'type':
+      return Math.floor((100 * s.progress[side]) / s.passage.length) + '%'
+    case 'ships':
+      return s.ready[side] ? 'Ready' : 'Setting up'
+    default:
+      return s.scores[side] + (s.scores[side] === 1 ? ' pt' : ' pts')
+  }
+}
+
 function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; offset: number }) {
   const { me, state } = r,
     opp = other(me),
@@ -433,7 +556,7 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
     !result &&
     !r.left &&
     state.turn === me &&
-    !['draw', 'type', 'rps'].includes(state.kind) &&
+    !['draw', 'type', 'rps', 'triple', 'slide'].includes(state.kind) &&
     (state.kind !== 'ships' || state.ready.every(Boolean))
   return (
     <main className="room">
@@ -482,6 +605,12 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
         }
       >
         <section className="panel table">
+          {r.privateMatch && (
+            <small className="private-label">
+              <LockKeyhole size={14} />
+              Friend match
+            </small>
+          )}
           <div className="players">
             {[me, opp].map((side, i) => (
               <div className="player" key={side}>
@@ -493,37 +622,7 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
                     {r.names[side]}
                     {i === 0 && ' (you)'}
                   </strong>
-                  <small>
-                    {i === 1 && r.left
-                      ? 'Left'
-                      : i === 1 && !r.present
-                        ? 'Reconnecting'
-                        : state.kind === 'chess'
-                          ? side
-                            ? 'Black'
-                            : 'White'
-                          : state.kind === 'tic'
-                            ? side
-                              ? 'O'
-                              : 'X'
-                            : state.kind === 'four'
-                              ? side
-                                ? 'Yellow'
-                                : 'Red'
-                              : state.kind === 'draw'
-                                ? side !== state.turn
-                                  ? 'Guesser'
-                                  : 'Artist'
-                                : state.kind === 'rps' || state.kind === 'dots'
-                                  ? state.scores[side] + (state.scores[side] === 1 ? ' pt' : ' pts')
-                                  : state.kind === 'type'
-                                    ? Math.floor(
-                                        (100 * state.progress[side]) / state.passage.length,
-                                      ) + '%'
-                                    : state.kind === 'ships' && state.ready[side]
-                                      ? 'Ready'
-                                      : 'Setting up'}
-                  </small>
+                  <small>{seatLabel(r, side)} </small>
                 </div>
               </div>
             ))}
@@ -627,6 +726,9 @@ export default function App() {
   const [reason, select] = useState(reasons[0])
   const r = view?.room,
     queue = view?.queue
+  const { link, clear } = useInvitation(!!r)
+  const invite = view?.invite,
+    practice = view?.practice
   useStats(r, online)
   const last = r?.messages.at(-1)
   const was = useRef<RoomView | undefined>(undefined)
@@ -679,16 +781,21 @@ export default function App() {
     show(undefined)
     window.scrollTo(0, 0)
     function key(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !document.querySelector('dialog[open]') && queue)
+      if (
+        e.key === 'Escape' &&
+        !document.querySelector('dialog[open]') &&
+        (queue || invite || practice)
+      )
         send({ type: 'cancel' })
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [r?.id, queue, send])
+  }, [r?.id, queue, invite?.code, practice, send])
   const exit = () => {
     if (r && !r.left) show('leave')
     else if (r) send({ type: 'leave' })
-    else if (queue) send({ type: 'cancel' })
+    else if (queue || invite || practice) send({ type: 'cancel' })
+    else if (link) clear()
     else {
       setChoice(undefined)
       window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -699,6 +806,7 @@ export default function App() {
     show(undefined)
   }
   const titles = {
+    friend: 'Play with a friend',
     stats: 'My stats',
     help: 'How it works',
     safety: 'Play safely',
@@ -720,7 +828,7 @@ export default function App() {
                 ? 'wave'
                 : r?.state.result
                   ? 'cheer'
-                  : queue || choice
+                  : queue || choice || invite
                     ? 'search'
                     : view?.online === 1
                       ? 'sleep'
@@ -770,8 +878,22 @@ export default function App() {
       </header>
       {r ? (
         <Room key={r.id} r={r} send={send} show={show} offset={clock.current} />
+      ) : practice ? (
+        <Suspense fallback={<main className="waiting">Loading practice…</main>}>
+          <Practice game={practice} send={send} />
+        </Suspense>
+      ) : invite ? (
+        <FriendRoom
+          key={invite.code}
+          invite={invite}
+          send={send}
+          online={online}
+          cancel={exit}
+          offset={clock.current}
+        />
       ) : queue || choice ? (
         <Waiting
+          offset={clock.current}
           view={online ? view : undefined}
           send={send}
           game={(queue || choice)!}
@@ -781,6 +903,8 @@ export default function App() {
           }}
           active={view?.active[(queue || choice)!] ?? 0}
         />
+      ) : link ? (
+        <FriendRoom link={link} send={send} online={online} cancel={clear} offset={clock.current} />
       ) : (
         <Home
           view={online ? view : undefined}
@@ -794,6 +918,9 @@ export default function App() {
       )}
       {dialog && (
         <Modal title={titles[dialog]} close={() => show(undefined)}>
+          {dialog === 'friend' && (
+            <FriendPicker choose={(game) => confirm({ type: 'host', game })} />
+          )}
           {dialog === 'stats' && <StatsPanel />}
           {dialog === 'help' && <How />}
           {dialog === 'safety' && (
