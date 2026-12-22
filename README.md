@@ -14,7 +14,7 @@ Use **Cloudflare Workers** for the entire app. The Worker serves the frontend, a
 
 | Setting | Value |
 | --- | --- |
-| Worker name | `twoplayers` (must match `wrangler.jsonc`) |
+| Worker name | `twoplayer` (must match `wrangler.jsonc`) |
 | Production branch | `main` |
 | Root directory | Repository root |
 | Build command | `npm run build` |

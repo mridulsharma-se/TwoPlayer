@@ -1,16 +1,17 @@
 :root {
   color-scheme: light;
-  --bg: #fff9ed;
-  --pattern: #eadfc9;
-  --paper: #fffefa;
-  --ink: #392a23;
-  --muted: #796c61;
-  --edge: #e4d9c9;
-  --cardedge: #48332226;
-  --floor: #e9dcc6;
-  --soft: #f8f2e6;
-  --primary: #ffcf4b;
-  --highlight: #ffdf78;
+  --bg: #f6f6ff;
+  --accent: #593ad9;
+  --pattern: #dddff8;
+  --paper: #ffffff;
+  --ink: #211e45;
+  --muted: #605f7b;
+  --edge: #dcdcf1;
+  --cardedge: #39347626;
+  --floor: #dcdcf0;
+  --soft: #efeffc;
+  --primary: #70edc8;
+  --highlight: #94f7d6;
   --success: #34b878;
   --pink: #f9789b;
   --blue: #4195ea;
@@ -19,15 +20,16 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #211e20;
-  --pattern: #383336;
-  --paper: #302c2f;
-  --ink: #fff5e5;
-  --muted: #c9bbaf;
-  --edge: #534a4a;
-  --floor: #151216;
+  --bg: #13132a;
+  --accent: #b7a5ff;
+  --pattern: #272745;
+  --paper: #21213d;
+  --ink: #f6f5ff;
+  --muted: #c0bfdf;
+  --edge: #414164;
+  --floor: #0c0b20;
   --cardedge: #ffffff1f;
-  --soft: #423b3b;
+  --soft: #313152;
   --success: #52d693;
 }
 * {
@@ -36,7 +38,7 @@
 body {
   margin: 0;
   background:
-    radial-gradient(circle, var(--pattern) 1px, transparent 1.3px) 50% 0/22px 22px,
+    radial-gradient(ellipse 65% 440px at 50% 0, var(--soft), transparent),
     var(--bg);
   font-family: 'Nunito Variable', system-ui, sans-serif;
   color: var(--ink);
@@ -140,7 +142,7 @@ header {
 }
 .brand img {
   width: 51px;
-  transform: rotate(-3deg);
+  transform: none;
 }
 [data-theme='dark'] .brand img {
   filter: drop-shadow(0 0 1px #fffae9);
@@ -209,8 +211,8 @@ header {
 .primary,
 .danger {
   background: var(--primary);
-  color: #392a23;
-  box-shadow: 0 3px 0 #e4ab32;
+  color: #211e45;
+  box-shadow: 0 3px 0 #30ad93;
 }
 .danger {
   color: white;
@@ -270,45 +272,9 @@ header {
   display: inline-block;
 }
 .intro span {
-  position: relative;
   display: inline-block;
-}
-.swash {
-  position: absolute;
-  top: 93%;
-  left: 0;
-  width: 100%;
-  height: 0.23em;
-  stroke: #ffca43;
-  stroke-width: 8;
-  fill: none;
-  stroke-linecap: round;
-  transform: rotate(-1deg);
-}
-.rays,
-.stars {
-  position: absolute;
-  width: 0.76em;
-  top: 0.14em;
-}
-.rays {
-  left: -1em;
-  fill: none;
-  stroke: #f7b52f;
-  stroke-width: 6;
-  stroke-linecap: round;
-  transform: rotate(4deg);
-}
-.stars {
-  right: -0.97em;
-  top: -0.1em;
-  fill: #ffca43;
-  stroke: #492d24;
-  stroke-width: 2.6;
-  stroke-linejoin: round;
-}
-.stars path + path {
-  fill: #ff99b9;
+  color: var(--accent);
+  white-space: nowrap;
 }
 .intro p {
   color: var(--muted);
@@ -363,10 +329,23 @@ header {
   display: grid;
   place-items: center;
   position: relative;
-  width: 100%;
   height: clamp(134px, 16.5vh, 174px);
   background: var(--tone);
   overflow: hidden;
+  border-radius: 16px;
+  margin: 7px 7px 0;
+  width: calc(100% - 14px);
+}
+.picture::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, #ffffff47 1px, transparent 1px),
+    linear-gradient(#ffffff47 1px, transparent 1px);
+  background-size: 24px 24px;
+  mask-image: linear-gradient(135deg, black, transparent 48%, black);
+  pointer-events: none;
 }
 [data-theme='dark'] .picture,
 [data-theme='dark'] .beacon {
@@ -431,12 +410,12 @@ small,
   width: 40px;
   height: 40px;
   flex-shrink: 0;
-  border-radius: 50%;
-  background: #ffcf4a;
+  border-radius: 35%;
+  background: #6247dd;
   display: grid;
   place-items: center;
-  color: #39291d;
-  box-shadow: inset 0 -2px #e8ac31;
+  color: white;
+  box-shadow: inset 0 -3px #4329b8;
   transition:
     transform 0.18s,
     background 0.18s;
@@ -450,7 +429,7 @@ small,
     box-shadow:
       0 5px 0 var(--floor),
       0 13px 23px #4e300e13;
-    border-color: #ac8a5f78;
+    border-color: var(--accent);
   }
   .card:hover img {
     transform: rotate(-5deg) scale(1.085);
@@ -460,7 +439,7 @@ small,
   }
   .card:hover .play {
     transform: scale(1.12);
-    background: #ffdc67;
+    background: #5031ce;
   }
 }
 .quick {
@@ -774,7 +753,7 @@ dialog h2 {
   width: 42px;
   height: 42px;
   background: color-mix(in srgb, var(--side) 50%, white);
-  color: #392a23;
+  color: #211e45;
   display: grid;
   place-items: center;
 }
@@ -1252,7 +1231,7 @@ dialog h2 {
 }
 .hand-options .selected {
   background: var(--primary);
-  color: #392a23;
+  color: #211e45;
 }
 .reveal {
   animation: pop 0.25s ease-out;
@@ -1341,7 +1320,7 @@ dialog h2 {
   outline-offset: 2px;
 }
 .brushes button[aria-label='Eraser'] {
-  color: #392a23;
+  color: #211e45;
 }
 .brushes i {
   background: var(--ink);
@@ -1592,6 +1571,7 @@ dialog h2 {
     border-radius: 18px;
   }
   .picture {
+    border-radius: 12px;
     height: clamp(95px, 27vw, 142px);
   }
   .card-body {

@@ -107,27 +107,9 @@ function Home({ view, choose, show }: { view?: View; choose: (g: Game) => void; 
     <main className="home">
       <section className="intro">
         <h1>
-          <svg className="rays" viewBox="0 0 52 54" aria-hidden="true">
-            <path d="M35 22 26 5M23 31 5 24M23 43 8 47" />
-          </svg>
-          Play with a{' '}
-          <span>
-            stranger.
-            <svg
-              className="swash"
-              viewBox="0 0 246 19"
-              preserveAspectRatio="none"
-              aria-hidden="true"
-            >
-              <path d="M6 14Q95 -4 238 11" />
-            </svg>
-          </span>
-          <svg className="stars" viewBox="0 0 56 58" aria-hidden="true">
-            <path d="M23 3q2 15 17 18-15 3-17 18Q20 24 6 21 21 18 23 3Z" />
-            <path d="M43 31q1 9 10 11-9 2-10 12-2-10-11-12 9-2 11-11Z" />
-          </svg>
+          Find your <span>player two.</span>
         </h1>
-        <p>Pick a game, get matched, and chat as you play.</p>
+        <p>Pick a game. Match with a stranger. Chat as you play.</p>
       </section>
       <section className="games" aria-label="Choose a game">
         {ids.map((g) => {
