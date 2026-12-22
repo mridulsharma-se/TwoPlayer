@@ -2,7 +2,44 @@
 
 Pick a game, meet a stranger and chat as you play. No account, API key, database setup or third-party chat service is needed.
 
-[Deploy to Render](https://render.com/deploy?repo=https://github.com/mridulsharma-se/TwoPlayer) · [Free service limits](https://render.com/docs/free)
+## Deploy to Cloudflare
+
+Use **Cloudflare Workers** for the entire app. The Worker serves the frontend, accepts same-origin WebSockets at `/play` and sends them to one SQLite-backed Durable Object. The first deployment creates the object namespace through the migration in `wrangler.jsonc`. There is no separate database, API key or `.env` file to set up.
+
+### From the existing GitHub repository
+
+1. Open [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) and select **Create application → GitHub**. Choose the Workers deployment flow. Uploading only the static files would leave matchmaking offline.
+2. Select `mridulsharma-se/TwoPlayer` and use the settings below.
+3. Select **Save and Deploy**. Open the resulting `workers.dev` URL in two tabs or on two devices. Select the same game in both. Check that both players see the same moves and chat. The health endpoint at `/health` returns `ok`.
+
+| Setting | Value |
+| --- | --- |
+| Worker name | `twoplayers` (must match `wrangler.jsonc`) |
+| Production branch | `main` |
+| Root directory | Repository root |
+| Build command | `npm run build` |
+| Deploy command | `npx wrangler deploy` |
+| Node version | 24, set in `.node-version` |
+
+Git integration can deploy future pushes automatically. See [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/) for settings. If you want a separate copy of this repository in another account, use [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/mridulsharma-se/TwoPlayer).
+
+### From a terminal
+
+From the project root with Node 24 installed, run the following commands. The last command publishes the Worker to the Cloudflare account you select.
+
+```sh
+npm ci
+npx wrangler login
+npm run deploy
+```
+
+### Cloudflare operation and limits
+
+The `LOBBY` binding routes all games to `GameLobby` with the name `main`. This keeps opponents in one matchmaking pool. Keep the class name, binding and migration on subsequent deployments. Reports and blocks persist in the object's SQLite storage. A deploy or runtime restart can disconnect active games.
+
+The app uses the WebSocket Hibernation API. The server saves small room snapshots in socket attachments and keeps an oversized drawing or long chat in temporary object storage until room cleanup. A new instance removes leftover snapshots for rooms without live connections. Ordinary moves do not require a separate database write. Presence changes are batched for spectators.
+
+The default `MAX_CONNECTIONS` of 500 in `wrangler.jsonc` counts open tabs including visitors on the homepage. This is an application limit. Measure actual capacity before raising it. Check [Worker quotas](https://developers.cloudflare.com/workers/platform/pricing/) and [Durable Object quotas](https://developers.cloudflare.com/durable-objects/platform/pricing/) before a launch. Watch requests, duration and storage writes, especially for Typing Race and Draw and Guess. Exhausting a daily quota can interrupt multiplayer.
 
 ## Run locally
 
@@ -21,6 +58,9 @@ Open [localhost:3000](http://localhost:3000) in two tabs. Choose the same game i
 | --- | --- |
 | `npm run check` | Type-check the client, server and tests |
 | `npm test` | Run rules, lifecycle and WebSocket tests using temporary databases |
+| `npm run dev:cloudflare` | Build and serve locally with Wrangler, normally at http://localhost:8787 |
+| `npm run test:cloudflare` | Test the Worker with local WebSocket clients and isolated storage, including the reconnect timeout |
+| `npm run deploy:check` | Validate the production bundle and bindings locally without publishing |
 | `npm run build` | Check types and build the Vite client |
 | `npm start` | Serve the built client and multiplayer API on one port |
 | `npm run reports` | Print the latest 50 reports locally on the server |
@@ -40,11 +80,13 @@ Open [localhost:3000](http://localhost:3000) in two tabs. Choose the same game i
 
 ## How multiplayer works
 
-React and TypeScript render the game and chat. The Node server accepts WebSockets at `/play` and validates actions and turn order. It sends each player their own view of the game. Unrelated players receive aggregate counts. Each card counts connected players in that queue and active matches. People chatting after the round remain online and drop out of the game count until both accept a rematch.
+React and TypeScript render the game and chat. The Worker and Node server share the same game rules and validate actions and turn order. Each player receives their own view over the `/play` WebSocket. Unrelated players receive aggregate counts. Each card counts connected players in that queue and active matches. People chatting after the round remain online and drop out of the game count until both accept a rematch.
 
-Each rematch swaps the starting player or roles. New opponent skips the previous player. A dropped connection has a 20-second grace period after the server detects it. Sessions, queues, ordinary chat and matches live in memory, so restarting the server ends current matches.
+Each rematch swaps the starting player or roles. New opponent skips the previous player. A dropped connection has a 20-second grace period after the server detects it. Matchmaking always requires a second human player.
 
-## Hosting
+## Alternative Node hosting
+
+[Deploy to Render](https://render.com/deploy?repo=https://github.com/mridulsharma-se/TwoPlayer) · [Free service limits](https://render.com/docs/free)
 
 Run **one instance** behind HTTPS with WebSocket upgrades enabled. Use a Node web service or Docker. Static-only hosting cannot serve live rooms. The health endpoint is `GET /health`. Keep the WebSocket idle timeout above the ten-second heartbeat. To scale beyond one instance, first move the matchmaking and room coordinator into shared infrastructure.
 
@@ -72,4 +114,6 @@ The container runs as a non-root user. For a host directory, ensure it is writab
 
 The browser holds random session and device keys. The server hashes them and uses a fresh alias for each room. A room has a rolling history of up to 80 messages. Reporting saves the category, pseudonymous keys, game, timestamp and up to 12 messages. Blocks close the room and prevent future matches in either direction for those browser keys. Clearing storage or changing browsers can reset this protection.
 
-Review reports on the host using `npm run reports` and restrict access to the data volume. Reports are for operator review. There is no public admin endpoint or automatic account ban. Set an appropriate retention and removal process before accepting public traffic. The text filter covers common abuse, links and contact details, with duplicate and rate limits. It cannot catch every abusive message or moderate freehand drawings. Never share personal details in chat.
+On Cloudflare, open **Durable Objects → GameLobby → [Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/)**, choose the object by name `main`, and inspect the `reports` table. For the Node server, use `npm run reports` and restrict access to the data volume.
+
+Reports are for operator review. There is no public admin endpoint or automatic account ban. Set an appropriate retention and removal process before accepting public traffic. The text filter covers common abuse, links and contact details, with duplicate and rate limits. It cannot catch every abusive message or moderate freehand drawings. Never share personal details in chat.

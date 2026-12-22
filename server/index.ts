@@ -6,6 +6,7 @@ import { resolve, extname, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { WebSocketServer, WebSocket } from 'ws'
 import { act, connect, counts, empty, sweep, view } from './arena.ts'
+import { encoder, partner, saveModeration } from './transport.ts'
 import { sessionPattern } from '../play/catalog.ts'
 import type { Command, View } from '../play/catalog.ts'
 
@@ -97,27 +98,14 @@ export function createApp(dataDir = process.env.DATA_DIR || 'data', root = resol
   })
 
   let lastTotals = ''
-  const lineCounts = new WeakMap<WebSocket, { round: string; n: number }>()
-  // Send only new pen segments on ordered WebSocket connections.
+  const encode = encoder<WebSocket>()
   function deliver(socket: WebSocket, screen: View) {
     if (socket.readyState !== WebSocket.OPEN) return
     if (socket.bufferedAmount > 750_000) {
       socket.terminate()
       return
     }
-    const r = screen.room
-    if (r?.state.kind === 'draw') {
-      const round = r.id + '/' + r.round
-      const prev = lineCounts.get(socket)
-      const n = r.state.lines.length
-      if (prev && prev.round === round && prev.n > 0 && n >= prev.n) {
-        const offset = prev.n
-        const state = { ...r.state, lines: r.state.lines.slice(offset), offset }
-        screen.room = { ...r, state }
-      }
-      lineCounts.set(socket, { round, n })
-    }
-    socket.send(JSON.stringify(screen))
+    socket.send(encode(socket, screen))
   }
   function push(target?: string, notice?: string, peer?: string, all = false) {
     const now = Date.now(),
@@ -143,10 +131,6 @@ export function createApp(dataDir = process.env.DATA_DIR || 'data', root = resol
     const timeout = setTimeout(() => {
       if (!id) socket.terminate()
     }, 7000)
-    function partner() {
-      const room = l.players[id]?.room
-      return room ? l.rooms[room]?.players.find((x) => x !== id) : undefined
-    }
     socket.on('error', () => socket.terminate())
     socket.on('pong', () => {
       if (l.players[id]) l.players[id].seen = Date.now()
@@ -177,24 +161,21 @@ export function createApp(dataDir = process.env.DATA_DIR || 'data', root = resol
         if (old) old.close(4001, 'Session opened elsewhere')
         clients.set(id, socket)
         connect(l, id, hash(message.device), now)
-        push(id, undefined, partner())
+        push(id, undefined, partner(l, id))
         return
       }
       if (clients.get(id) !== socket || !l.players[id]) return
       l.players[id].seen = now
-      const peer = partner()
+      const peer = partner(l, id)
       const effect = act(l, id, message as Command, now)
-      try {
-        if (effect.report) addReport.run(effect.report.id, now, JSON.stringify(effect.report))
-        if (effect.block) addBlock.run(...effect.block)
-      } catch {
-        if (effect.report) {
-          const r = l.rooms[l.players[id].room!]
-          r.reported[r.players[0] === id ? 0 : 1] = false
-        }
-        effect.notice = 'Storage unavailable. Your change could not be saved.'
-      }
-      const current = partner()
+      saveModeration(
+        l,
+        id,
+        effect,
+        (key, created, entry) => addReport.run(key, created, entry),
+        (owner, target) => addBlock.run(owner, target),
+      )
+      const current = partner(l, id)
       push(id, effect.notice, current || peer)
       if (peer && current && peer !== current) push(peer)
     })
@@ -203,7 +184,7 @@ export function createApp(dataDir = process.env.DATA_DIR || 'data', root = resol
       if (clients.get(id) !== socket) return
       clients.delete(id)
       if (l.players[id]) l.players[id].offline = Date.now()
-      push(undefined, undefined, partner())
+      push(undefined, undefined, partner(l, id))
     })
   })
   let beat = 0

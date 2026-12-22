@@ -5,6 +5,8 @@ import { createGame, pick, play, tick, visibleState } from './games.ts'
 type Player = {
   device: string
   seen: number
+  // Hibernating sockets stay connected without our Node heartbeat.
+  managed?: boolean
   offline?: number
   queue?: Game
   room?: string
@@ -56,7 +58,7 @@ const colors =
     ' ',
   )
 const nickname = () => pick(colors) + ' ' + pick(animals)
-const online = (p: Player, now: number) => !p.offline && now - p.seen < stale
+const online = (p: Player, now: number) => !p.offline && (p.managed || now - p.seen < stale)
 const common = (a: Player, b: Player, blocks: Arena['blocks']) =>
   a.avoid !== b.device &&
   b.avoid !== a.device &&
@@ -79,7 +81,7 @@ export function leave(l: Arena, id: string) {
 export function sweep(l: Arena, now: number) {
   let changed = false
   for (const [id, p] of Object.entries(l.players)) {
-    if (p.offline ? now - p.offline >= grace : now - p.seen >= stale) {
+    if (p.offline ? now - p.offline >= grace : !online(p, now)) {
       leave(l, id)
       delete l.players[id]
       changed = true
