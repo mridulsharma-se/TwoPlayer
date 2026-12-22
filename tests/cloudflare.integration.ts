@@ -7,6 +7,7 @@ import { resolve } from 'node:path'
 import { WebSocket } from 'ws'
 import { unstable_dev } from 'wrangler'
 import { client, exerciseGames } from './players.ts'
+import { checkSearchPages } from './search.ts'
 import { reasons } from '../play/catalog.ts'
 
 async function start(persistTo: string) {
@@ -31,14 +32,11 @@ test('Cloudflare serves the static app and private WebSocket games', async (t) =
     rmSync(dir, { force: true, recursive: true })
   })
   const origin = worker.origin
+  await checkSearchPages(origin)
   const home = await fetch(origin)
   assert.equal(home.status, 200)
   assert.match(await home.text(), /<title>TwoPlayers/)
   assert.match(home.headers.get('Content-Security-Policy') ?? '', /frame-ancestors 'none'/)
-  assert.equal(
-    (await fetch(origin + '/games/chess.webp')).headers.get('content-type'),
-    'image/webp',
-  )
   assert.equal((await fetch(origin + '/play')).status, 426)
   const url = origin.replace('http:', 'ws:') + '/play'
   const foreign = new WebSocket(url, { origin: 'https://other.invalid' })

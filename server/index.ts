@@ -15,6 +15,9 @@ const mime: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.xml': 'application/xml; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.jpg': 'image/jpeg',
   '.webp': 'image/webp',
   '.woff2': 'font/woff2',
   '.png': 'image/png',
@@ -47,11 +50,21 @@ export function createApp(dataDir = process.env.DATA_DIR || 'data', root = resol
       "default-src 'self'; connect-src 'self' wss: ws:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
     )
     const path = req.url?.split('?')[0] || '/'
-    if (path === '/health') return end(200, 'ok')
+    if (path === '/health') {
+      res.setHeader('X-Robots-Tag', 'noindex')
+      return end(200, 'ok')
+    }
     if (!/^\/[\w./-]*$/.test(path) || path.includes('..')) return end(400, 'Invalid path')
-    const f = resolve(root, '.' + (path === '/' ? '/index.html' : path))
+    const canonical = path
+      .replace(/^((?:\/games\/[a-z0-9-]+)?\/)index\.html$/, '$1')
+      .replace(/^(\/games\/[a-z0-9-]+)$/, '$1/')
+    const f = resolve(root, '.' + canonical + (canonical.endsWith('/') ? 'index.html' : ''))
     if (!f.startsWith(root + sep) || !statSync(f, { throwIfNoEntry: false })?.isFile())
       return end(404, 'Not found')
+    if (path !== canonical) {
+      res.setHeader('Location', canonical + (req.url?.slice(path.length) ?? ''))
+      return end(308, 'Redirecting')
+    }
     res.setHeader(
       'Cache-Control',
       path.startsWith('/assets/') ? 'public,max-age=31536000,immutable' : 'no-cache',

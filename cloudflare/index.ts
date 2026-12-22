@@ -14,7 +14,9 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url)
     if (url.pathname === '/health')
-      return new Response('ok', { headers: { 'Cache-Control': 'no-store' } })
+      return new Response('ok', {
+        headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
+      })
     if (url.pathname !== '/play' || url.search) return new Response('Not found', { status: 404 })
     if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
       return new Response('Expected WebSocket', { status: 426 })

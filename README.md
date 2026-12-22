@@ -33,6 +33,16 @@ npx wrangler login
 npm run deploy
 ```
 
+### Google Search
+
+The build renders the homepage and a public page for each game as HTML. For example, [Chess](https://twoplayer.online/games/chess/) has a guide, matchmaking and a private invite button. Opening a page does not put anyone into a match. Private invitations use URL fragments and stay out of the sitemap.
+
+1. After deployment, open [the sitemap](https://twoplayer.online/sitemap.xml) and check that its pages load on the custom domain.
+2. Verify the twoplayer.online property in [Google Search Console](https://search.google.com/search-console). Under **Sitemaps**, submit the sitemap URL once.
+3. Use **URL inspection** to test the live homepage and a game page. Track indexing in **Pages** and search queries and clicks in **Performance**.
+
+The production hostname is set in `scripts/prerender.tsx`. For new games add a stable slug, guide and category in `play/discover.ts`. Rebuild to refresh the links, metadata, redirects, robots.txt and sitemap. Keep redirects for any previously published URLs if a slug changes.
+
 ### Cloudflare operation and limits
 
 The `LOBBY` binding routes all games to `GameLobby` with the name `main`. This keeps opponents in one matchmaking pool. Keep the class name, binding and migration on subsequent deployments. Reports and blocks persist in the object's SQLite storage. A deploy or runtime restart can disconnect active games.
@@ -59,9 +69,9 @@ Open [localhost:3000](http://localhost:3000) in two tabs. Choose the same game i
 | `npm run check` | Type-check the client, server and tests |
 | `npm test` | Run rules, lifecycle and WebSocket tests using temporary databases |
 | `npm run dev:cloudflare` | Build and serve locally with Wrangler, normally at http://localhost:8787 |
-| `npm run test:cloudflare` | Test the Worker with local WebSocket clients and isolated storage, including the reconnect timeout |
+| `npm run test:cloudflare` | Check public HTML, search metadata, redirects and the Worker with local WebSocket clients and isolated storage |
 | `npm run deploy:check` | Validate the production bundle and bindings locally without publishing |
-| `npm run build` | Check types and build the Vite client |
+| `npm run build` | Check types, build the Vite client and render public pages |
 | `npm start` | Serve the built client and multiplayer API on one port |
 | `npm run reports` | Print the latest 50 reports locally on the server |
 

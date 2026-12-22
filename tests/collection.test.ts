@@ -7,7 +7,15 @@ import { readLink, topGames } from '../play/lobby.ts'
 import { botMove, slideHint } from '../play/bot.ts'
 import { recognize, nextStroke } from '../play/sketchBot.ts'
 import { steps, store, correct, slideMoves } from '../play/classics.ts'
+import { collections, gamePath } from '../play/discover.ts'
 import type { Game, State } from '../play/catalog.ts'
+
+test('Every playable game has one guide link and a unique public path', () => {
+  assert.deepEqual(collections.flatMap((group) => group.games).sort(), [...ids].sort())
+  assert.equal(new Set(ids.map(gamePath)).size, ids.length)
+  assert.equal(gamePath('chess'), '/games/chess/')
+  assert.equal(gamePath('tic'), '/games/tic-tac-toe/')
+})
 
 function setup() {
   const lobby = empty()

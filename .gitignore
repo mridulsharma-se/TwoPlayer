@@ -9,3 +9,4 @@ coverage/
 *.tsbuildinfo
 .wrangler/
 .dev.vars*
+.prerender/

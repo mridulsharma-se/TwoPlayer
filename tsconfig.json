@@ -12,5 +12,5 @@
     "erasableSyntaxOnly": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["play", "server", "tests", "main.tsx"]
+  "include": ["play", "server", "tests", "scripts", "main.tsx"]
 }

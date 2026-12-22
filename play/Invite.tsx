@@ -6,7 +6,9 @@ import { readLink } from './lobby'
 
 type Send = (a: Action) => void
 export function useInvitation(inRoom: boolean) {
-  const [link, setLink] = useState(() => readLink(location.hash))
+  const [link, setLink] = useState(() =>
+    typeof location === 'undefined' ? undefined : readLink(location.hash),
+  )
   function clear() {
     if (location.hash.startsWith('#invite='))
       history.replaceState(null, '', location.pathname + location.search)

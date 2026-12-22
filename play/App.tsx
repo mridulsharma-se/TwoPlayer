@@ -35,11 +35,12 @@ import { useStats, StatsPanel } from './Stats'
 import { Buddies, Seats, Confetti, WaitingExtras } from './Arcade'
 import { chime, enableSound, playMove } from './sounds'
 import { useArena } from './useArena'
-import { Board } from './Board'
+import { GameDirectory, GamePage } from './GamePages'
 
 import { FriendRoom, FriendPicker, useInvitation } from './Invite'
 import { topGames } from './lobby'
 import './collection.css'
+const Board = lazy(() => import('./Board').then(({ Board }) => ({ default: Board })))
 const Practice = lazy(() => import('./Practice'))
 
 type DialogKind =
@@ -125,6 +126,26 @@ function How() {
     </div>
   )
 }
+function Footer({ show }: { show: Show }) {
+  return (
+    <footer>
+      <button onClick={() => show('help')}>
+        <CircleHelp />
+        How it works
+      </button>
+      <i />
+      <button onClick={() => show('safety')}>
+        <ShieldCheck />
+        Safety
+      </button>
+      <i />
+      <button onClick={() => show('privacy')}>
+        <LockKeyhole />
+        Privacy
+      </button>
+    </footer>
+  )
+}
 function Home({ view, choose, show }: { view?: View; choose: (g: Game) => void; show: Show }) {
   // Keep a live update from moving the game under a pointer mid-tap.
   const [held, hold] = useState<Game[]>()
@@ -162,15 +183,21 @@ function Home({ view, choose, show }: { view?: View; choose: (g: Game) => void; 
                 alt=""
                 src={'/games/' + g + '.webp'}
               />
-              {!!view?.waiting[g] && <span className="queue-badge">{view.waiting[g]} waiting</span>}
+              {!!view?.waiting[g] && (
+                <span className="queue-badge" data-nosnippet="">
+                  {view.waiting[g]} waiting
+                </span>
+              )}
             </span>
             <span className="card-body">
               <span>
                 <strong>{catalog[g].name}</strong>
                 <small>
                   <span className={'dot ' + (count ? '' : 'quiet')} />
-                  {count?.toLocaleString() ?? '–'}{' '}
-                  {count === 1 ? 'active player' : 'active players'}
+                  <span data-nosnippet="">
+                    {count?.toLocaleString() ?? '–'}{' '}
+                    {count === 1 ? 'active player' : 'active players'}
+                  </span>
                 </small>
               </span>
               <span className="play">
@@ -193,7 +220,7 @@ function Home({ view, choose, show }: { view?: View; choose: (g: Game) => void; 
         <h1>
           Find your <span>player two.</span>
         </h1>
-        <p>Pick a game. Meet a stranger or invite a friend.</p>
+        <p>Play free two-player games online with a friend or a stranger.</p>
       </section>
 
       <div className="collection-bar row between">
@@ -226,22 +253,8 @@ function Home({ view, choose, show }: { view?: View; choose: (g: Game) => void; 
           My stats
         </button>
       </div>
-      <footer>
-        <button onClick={() => show('help')}>
-          <CircleHelp />
-          How it works
-        </button>
-        <i />
-        <button onClick={() => show('safety')}>
-          <ShieldCheck />
-          Safety
-        </button>
-        <i />
-        <button onClick={() => show('privacy')}>
-          <LockKeyhole />
-          Privacy
-        </button>
-      </footer>
+      <GameDirectory />
+      <Footer show={show} />
     </main>
   )
 }
@@ -683,20 +696,22 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
           )}
           {!r.left && (
             <div className="board-space">
-              <Board
-                key={r.round}
-                guess={(text) => send({ type: 'chat', text })}
-                latest={
-                  state.kind === 'draw' && recent && recent.at >= state.until - 60000
-                    ? (recent.from === me ? 'You: ' : r.names[recent.from] + ': ') + recent.text
-                    : undefined
-                }
-                state={state}
-                me={me}
-                move={(move) => send({ type: 'move', move })}
-                offset={offset}
-                myTurn={ownTurn}
-              />
+              <Suspense fallback={<p role="status">Loading game…</p>}>
+                <Board
+                  key={r.round}
+                  guess={(text) => send({ type: 'chat', text })}
+                  latest={
+                    state.kind === 'draw' && recent && recent.at >= state.until - 60000
+                      ? (recent.from === me ? 'You: ' : r.names[recent.from] + ': ') + recent.text
+                      : undefined
+                  }
+                  state={state}
+                  me={me}
+                  move={(move) => send({ type: 'move', move })}
+                  offset={offset}
+                  myTurn={ownTurn}
+                />
+              </Suspense>
             </div>
           )}
           {!result && !r.left && (
@@ -718,7 +733,7 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
   )
 }
 
-export default function App() {
+export default function App({ game }: { game?: Game }) {
   const { view, send, online, notice, clock } = useArena()
   const [dialog, show] = useState<DialogKind>()
   const [dark, setDark] = useState(false),
@@ -796,10 +811,16 @@ export default function App() {
     else if (r) send({ type: 'leave' })
     else if (queue || invite || practice) send({ type: 'cancel' })
     else if (link) clear()
+    else if (game && !choice) location.assign('/')
     else {
       setChoice(undefined)
       window.scrollTo({ top: 0, behavior: 'smooth' })
     }
+  }
+  function choose(game: Game) {
+    chime(480)
+    if (online) send({ type: 'join', game })
+    else setChoice(game)
   }
   function confirm(cmd: Action) {
     send(cmd)
@@ -838,7 +859,7 @@ export default function App() {
           TwoPlayers
         </button>
         <div className="row tools">
-          <div className="total" role="status">
+          <div className="total" role="status" data-nosnippet="">
             <span className={'dot ' + (online ? '' : 'quiet')} />
             {online
               ? view?.online.toLocaleString() + ' online'
@@ -905,16 +926,18 @@ export default function App() {
         />
       ) : link ? (
         <FriendRoom link={link} send={send} online={online} cancel={clear} offset={clock.current} />
+      ) : game ? (
+        <>
+          <GamePage
+            game={game}
+            view={online ? view : undefined}
+            choose={choose}
+            invite={() => send({ type: 'host', game })}
+          />
+          <Footer show={show} />
+        </>
       ) : (
-        <Home
-          view={online ? view : undefined}
-          show={show}
-          choose={(game) => {
-            chime(480)
-            if (online) send({ type: 'join', game })
-            else setChoice(game)
-          }}
-        />
+        <Home view={online ? view : undefined} show={show} choose={choose} />
       )}
       {dialog && (
         <Modal title={titles[dialog]} close={() => show(undefined)}>
