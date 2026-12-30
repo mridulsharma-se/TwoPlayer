@@ -21,8 +21,9 @@ export function client(origin: string, identity = keys()) {
     if ('counts' in item) events.push({ ...events.at(-1)!, ...item.counts })
     else events.push(item)
   })
-  async function wait(predicate: (x: View) => boolean) {
-    for (let i = 0; i < 600; i++) {
+  async function wait(predicate: (x: View) => boolean, timeout = 3000) {
+    const deadline = Date.now() + timeout
+    while (Date.now() < deadline) {
       const latest = events.at(-1)
       if (latest && predicate(latest)) return latest
       await new Promise((r) => setTimeout(r, 5))

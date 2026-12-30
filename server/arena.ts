@@ -1,6 +1,7 @@
 import { ids, isGame, other, reasons } from '../play/catalog.ts'
 import type { Command, Counts, Game, Message, Pair, Side, State, View } from '../play/catalog.ts'
 import { createGame, finishSketch, pick, play, tick, visibleState } from './games.ts'
+import { botGuess, botMove, botName, botPrefix, fallbackDelay, isBot, thinkTime } from './bots.ts'
 
 type Player = {
   device: string
@@ -18,6 +19,9 @@ type Player = {
   joins: number[]
   moves: number[]
   typingUntil: number
+  botAt?: number
+  guessKey?: string
+  guesses?: string[]
 }
 type Room = {
   id: string
@@ -31,8 +35,11 @@ type Room = {
   rematch: Pair<boolean>
   reported: Pair<boolean>
   left: boolean
+  retireAt?: number
 }
 export type Arena = {
+  botCount?: number
+  botGame?: number
   waits?: Partial<Record<Game | 'any', { at: number; seconds: number }[]>>
   players: Record<string, Player>
   rooms: Record<string, Room>
@@ -49,7 +56,7 @@ export type Report = {
   author: Side
 }
 export type Effects = { notice?: string; report?: Report; block?: [string, string] }
-export const empty = (): Arena => ({ players: {}, rooms: {}, blocks: {} })
+export const empty = (botCount = 0): Arena => ({ players: {}, rooms: {}, blocks: {}, botCount })
 export const grace = 20_000
 export const stale = 35_000
 const animals =
@@ -72,9 +79,16 @@ export function leave(l: Arena, id: string) {
   const p = l.players[id]
   if (!p) return
   if (p.room) {
-    const r = l.rooms[p.room]
-    if (r.left) delete l.rooms[p.room]
-    else r.left = true
+    const roomId = p.room
+    const r = l.rooms[roomId]
+    if (r?.players.some(isBot)) {
+      // Release computer seats immediately; no disconnected bot can keep a room alive.
+      for (const key of r.players) {
+        if (isBot(key) && l.players[key]) delete l.players[key].room
+      }
+      delete l.rooms[roomId]
+    } else if (r?.left) delete l.rooms[roomId]
+    else if (r) r.left = true
   }
   delete p.room
   delete p.queue
@@ -101,16 +115,22 @@ export function sweep(l: Arena, now: number) {
 }
 export function counts(l: Arena, now: number): Counts {
   const zero = () => Object.fromEntries(ids.map((k) => [k, 0])) as Record<Game, number>
-  const c: Counts = { online: 0, active: zero(), waiting: zero() }
-  for (const p of Object.values(l.players)) {
+  const c: Counts = { online: 0, active: zero(), waiting: zero(), practice: { online: 0, active: zero() } }
+  for (const [id, p] of Object.entries(l.players)) {
     if (!online(p, now)) continue
+    if (isBot(id)) {
+      c.practice!.online++
+      const r = p.room && l.rooms[p.room]
+      if (r && !r.left && !r.state.result) c.practice!.active[r.game]++
+      continue
+    }
     c.online++
     if (p.queue) {
       c.active[p.queue]++
       c.waiting[p.queue]++
     } else if (p.room) {
       const r = l.rooms[p.room]
-      if (!r.left && !r.state.result) c.active[r.game]++
+      if (r && !r.left && !r.state.result) c.active[r.game]++
     }
   }
   return c
@@ -140,6 +160,7 @@ export function view(l: Arena, id: string, now: number, totals = counts(l, now))
       game: r.game,
       me,
       names: r.names,
+      computer: isBot(r.players[other(me)]),
       present,
       left: r.left,
       messages: r.messages,
@@ -160,6 +181,7 @@ function match(l: Arena, id: string, now: number) {
     const b = l.players[key]
     return (
       key !== id &&
+      !isBot(key) &&
       !!b.queue &&
       (b.queue === preferred || p.flexible || b.flexible) &&
       online(b, now) &&
@@ -180,8 +202,15 @@ function match(l: Arena, id: string, now: number) {
     samples.push({ at: now, seconds: Math.max(0, (now - earlier.since) / 1000) })
     if (samples.length > 60) samples.shift()
   }
+  pairRoom(l, id, opponent, game, now)
+}
+
+function pairRoom(l: Arena, id: string, opponent: string, game: Game, now: number) {
   const players: Pair<string> = Math.random() < 0.5 ? [id, opponent] : [opponent, id]
-  const names: Pair<string> = [nickname(), nickname()]
+  const names: Pair<string> = [
+    isBot(players[0]) ? botName(players[0]) : nickname(),
+    isBot(players[1]) ? botName(players[1]) : nickname(),
+  ]
   if (names[0] === names[1]) names[1] = 'Mochi Cat'
   const roomId = crypto.randomUUID()
   l.rooms[roomId] = {
@@ -190,9 +219,9 @@ function match(l: Arena, id: string, now: number) {
     devices: [l.players[players[0]].device, l.players[players[1]].device],
     names,
     game,
-    state: createGame(game, now),
+    state: createGame(game, now, players.some(isBot)),
     round: 1,
-    messages: [],
+    messages: players.flatMap((key, i) => isBot(key) ? [{ from: i as Side, text: 'hi', at: now }] : []),
     left: false,
     rematch: [false, false],
     reported: [false, false],
@@ -206,6 +235,11 @@ function match(l: Arena, id: string, now: number) {
     player.room = roomId
     player.recent = []
     player.typingUntil = 0
+    if (isBot(key)) {
+      player.botAt = now + thinkTime()
+      delete player.guessKey
+      delete player.guesses
+    }
   }
 }
 
@@ -385,7 +419,7 @@ export function act(l: Arena, id: string, cmd: Command, now: number): Effects {
       r.reported.reverse()
       for (const m of r.messages) m.from = other(m.from)
       for (const key of r.players) l.players[key].recent = []
-      r.state = createGame(r.game, now)
+      r.state = createGame(r.game, now, r.players.some(isBot))
     }
   } else if (cmd.type === 'resign' && !r.state.result) {
     r.state.result = { winner: them, detail: r.names[me] + ' resigned.' }
@@ -396,4 +430,117 @@ export function act(l: Arena, id: string, cmd: Command, now: number): Effects {
       return { notice: 'That move isn’t available.' }
   }
   return {}
+}
+
+
+function restoreBot(l: Arena, id: string, now: number) {
+  const p = connect(l, id, id, now)
+  p.managed = true
+  return p
+}
+
+/** Restore seats from saved human room attachments and seed the shared pool. */
+export function initBots(l: Arena, now: number) {
+  for (let i = 0; i < (l.botCount ?? 0); i++) {
+    const id = botPrefix + i
+    if (!l.players[id]) restoreBot(l, id, now)
+  }
+  for (const r of Object.values(l.rooms)) {
+    if (r.left) continue
+    for (const id of r.players) {
+      if (!isBot(id)) continue
+      const p = l.players[id] ?? restoreBot(l, id, now)
+      p.room = r.id
+      p.botAt ??= now + thinkTime()
+    }
+  }
+}
+
+function ambient(l: Arena, p: Player) {
+  const r = p.room && l.rooms[p.room]
+  return !!r && r.players.every(isBot)
+}
+
+/**
+ * Advance real server-side games, not fabricated counts. Human queues get
+ * first refusal; only then can a waiting visitor take an available practice
+ * seat (including a seat reclaimed from a computer-versus-computer room).
+ * Return human IDs whose private views actually changed.
+ */
+export function advanceBots(l: Arena, now: number): Set<string> {
+  const affected = new Set<string>()
+  if (!l.botCount && !Object.keys(l.players).some(isBot)) return affected
+  initBots(l, now)
+  const humans = Object.entries(l.players).filter(([id, p]) => !isBot(id) && online(p, now))
+  // Do not consume background CPU while nobody is connected.
+  if (!humans.length) return affected
+  const bots = Object.entries(l.players).filter(([id]) => isBot(id))
+  for (const [id, p] of humans) {
+    if (!p.queue) continue
+    // Match eligible humans before even considering a computer.
+    match(l, id, now)
+    if (p.room) {
+      const r = l.rooms[p.room]
+      for (const key of r.players) affected.add(key)
+      continue
+    }
+    if (!p.queue || now - (p.since ?? now) < fallbackDelay || !l.botCount) continue
+    const options = bots.filter(([, b]) => (!b.room || ambient(l, b)) && common(p, b, l.blocks))
+    const preferred = options.filter(([, b]) => !b.room || l.rooms[b.room]?.game === p.queue)
+    const choice = (preferred.length ? preferred : options)
+    if (!choice.length) continue
+    const [opponent, bot] = pick(choice)
+    if (bot.room) leave(l, opponent)
+    pairRoom(l, id, opponent, p.queue, now)
+    affected.add(id)
+  }
+
+  for (const r of Object.values(l.rooms)) {
+    if (r.left || !r.players.every(isBot) || !r.state.result) continue
+    r.retireAt ??= now + 4000
+    if (now >= r.retireAt) leave(l, r.players[0])
+  }
+
+  const free = bots.filter(([, p]) => !p.room).map(([id]) => id)
+  while (free.length >= 2) {
+    const game = ids[(l.botGame ?? 0) % ids.length]
+    l.botGame = (l.botGame ?? 0) + 1
+    pairRoom(l, free.shift()!, free.shift()!, game, now)
+  }
+
+  for (const [id, p] of bots) {
+    const r = p.room && l.rooms[p.room]
+    if (!r || r.left || now < (p.botAt ?? 0)) continue
+    const me: Side = r.players[0] === id ? 0 : 1
+    const peer = r.players[other(me)]
+    if (!isBot(peer) && (!l.players[peer] || !online(l.players[peer], now))) continue
+    const ctx = { room: r.id, round: r.round }
+    p.botAt = now + thinkTime()
+    if (r.state.result) {
+      if (!isBot(peer) && r.rematch[other(me)] && !r.rematch[me]) {
+        act(l, id, { ...ctx, type: 'rematch' }, now)
+        affected.add(peer)
+      }
+      continue
+    }
+    const state = visibleState(r.state, me)
+    const move = botMove(state, me, now, 30 + (Number(id.slice(botPrefix.length)) % 6) * 6)
+    if (move) {
+      if (play(r.state, me, move, now) && !isBot(peer)) affected.add(peer)
+    } else if (state.kind === 'draw' && state.turn !== me && !state.reveal) {
+      const key = r.id + '/' + r.round + '/' + state.turn
+      if (p.guessKey !== key) {
+        p.guessKey = key
+        p.guesses = []
+      }
+      const guess = botGuess(state, me, p.guesses ?? [])
+      if (guess) {
+        (p.guesses ??= []).push(guess)
+        act(l, id, { ...ctx, type: 'chat', text: guess }, now)
+        if (!isBot(peer)) affected.add(peer)
+      }
+      p.botAt = now + 6500
+    }
+  }
+  return affected
 }

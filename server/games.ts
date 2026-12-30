@@ -1,4 +1,5 @@
 import { Chess } from 'chess.js'
+import { practiceWords } from './sketches.ts'
 import { boxEdges, other, palette } from '../play/catalog.ts'
 import type { Game, State, Side, Line, Pair, Grid, Move, Draw } from '../play/catalog.ts'
 
@@ -37,7 +38,7 @@ export function fleet() {
   return ships
 }
 
-export function createGame(game: Game, now: number): State {
+export function createGame(game: Game, now: number, practice = false): State {
   switch (game) {
     case 'tic':
     case 'four':
@@ -62,7 +63,8 @@ export function createGame(game: Game, now: number): State {
       return {
         kind: game,
         turn: 0,
-        word: pick(words),
+        word: pick(practice ? practiceWords : words),
+        ...(practice ? { practice: true } : {}),
         lines: [],
         until: now + 60000,
         points: 0,
@@ -166,7 +168,7 @@ export function tick(s: State, now: number) {
   if (s.kind !== 'draw' || s.result || now < s.until) return false
   if (s.reveal) {
     s.turn = 1
-    s.word = pick(words.filter((w) => w !== s.first?.word))
+    s.word = pick((s.practice ? practiceWords : words).filter((w) => w !== s.first?.word))
     s.lines = []
     s.hints = 0
     s.swapped = false
@@ -300,7 +302,7 @@ export function play(s: State, me: Side, m: Move, now: number): boolean {
         return true
       }
       if ('swapWord' in m && m.swapWord === true && !s.lines.length && !s.hints && !s.swapped) {
-        s.word = pick(words.filter((w) => w !== s.word && w !== s.first?.word))
+        s.word = pick((s.practice ? practiceWords : words).filter((w) => w !== s.word && w !== s.first?.word))
         s.swapped = true
         return true
       }

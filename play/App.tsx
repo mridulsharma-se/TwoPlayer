@@ -96,8 +96,8 @@ function How() {
       <div>
         <Users />
         <p>
-          <b>Meet one opponent</b>We’ll match you with a stranger who picked the same game. You each
-          get a nickname for the room.
+          <b>Meet one opponent</b>We’ll look for a stranger first. If nobody is available, a computer
+          opponent can play with you. Each opponent has a nickname.
         </p>
       </div>
       <div>
@@ -122,7 +122,8 @@ function Home({ view, choose, show }: { view?: View; choose: (g: Game) => void; 
         <h1>
           Find your <span>player two.</span>
         </h1>
-        <p>Pick a game. Match with a stranger. Chat as you play.</p>
+        <p>Pick a game. Match with a stranger or play against the computer.</p>
+        {!!view?.practice?.online && <p>{view.practice.online} computer opponents online</p>}
       </section>
       <section className="games" aria-label="Choose a game">
         {ids.map((g) => {
@@ -137,8 +138,9 @@ function Home({ view, choose, show }: { view?: View; choose: (g: Game) => void; 
                   <strong>{catalog[g].name}</strong>
                   <small>
                     <span className={'dot ' + (count ? '' : 'quiet')} />
-                    {count?.toLocaleString() ?? '–'}{' '}
-                    {count === 1 ? 'active player' : 'active players'}
+                    {view?.practice?.online
+                      ? `${count ?? 0} people · ${view.practice.active[g]} practice`
+                      : `${count?.toLocaleString() ?? '–'} ${count === 1 ? 'active player' : 'active players'}`}
                   </small>
                 </span>
                 <span className="play">
@@ -217,6 +219,9 @@ function Waiting({
             : active + ' active ' + (active === 1 ? 'player' : 'players')}{' '}
           · {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
         </div>
+        {!!view?.practice?.online && (
+          <small className="estimate">Human matches first · computer fallback available</small>
+        )}
         {view?.typicalWait !== undefined && (
           <small className="estimate">
             Typical wait · {view.typicalWait < 5 ? 'under 5s' : 'about ' + view.typicalWait + 's'}
@@ -283,7 +288,7 @@ function Chat({
       <div ref={log} className="messages" role="log" aria-label="Messages">
         <p className="match-text">
           You matched with <b>{r.names[other(r.me)]}</b>.<br />
-          Say hello!
+          {r.computer ? 'Computer opponent · game-only chat' : 'Say hello!'}
         </p>
         {r.messages.map((m, i) => (
           <div key={m.at + '-' + i} className={'message ' + (r.me === m.from ? 'mine' : 'theirs')}>
@@ -373,10 +378,12 @@ function Chat({
         </button>
       </form>
       <div className="safety-actions">
-        <button disabled={r.reported} onClick={() => show('report')}>
-          <Flag />
-          {r.reported ? 'Reported' : 'Report'}
-        </button>
+        {!r.computer && (
+          <button disabled={r.reported} onClick={() => show('report')}>
+            <Flag />
+            {r.reported ? 'Reported' : 'Report'}
+          </button>
+        )}
         <button onClick={() => show('block')}>
           <Ban />
           Block
@@ -491,7 +498,7 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
                 <div>
                   <strong>
                     {r.names[side]}
-                    {i === 0 && ' (you)'}
+                    {i === 0 ? ' (you)' : r.computer ? ' (computer)' : ''}
                   </strong>
                   <small>
                     {i === 1 && r.left
