@@ -33,6 +33,7 @@ import { Buddies, Seats, Confetti, WaitingExtras } from './Arcade'
 import { chime, enableSound, playMove } from './sounds'
 import { useArena } from './useArena'
 import { Board } from './Board'
+import { onlinePlayers, activePlayers } from './presence'
 
 type DialogKind =
   | 'stats'
@@ -89,15 +90,14 @@ function How() {
       <div>
         <Gamepad2 />
         <p>
-          <b>Pick a game</b>Choose any card. The count includes people waiting and people playing
+          <b>Pick a game</b>Choose any card. The count includes players waiting and playing
           that game.
         </p>
       </div>
       <div>
         <Users />
         <p>
-          <b>Meet one opponent</b>We’ll look for a stranger first. If nobody is available, a computer
-          opponent can play with you. Each opponent has a nickname.
+          <b>Meet one opponent</b>We’ll find an available opponent for your game. Each player has a nickname.
         </p>
       </div>
       <div>
@@ -122,12 +122,11 @@ function Home({ view, choose, show }: { view?: View; choose: (g: Game) => void; 
         <h1>
           Find your <span>player two.</span>
         </h1>
-        <p>Pick a game. Match with a stranger or play against the computer.</p>
-        {!!view?.practice?.online && <p>{view.practice.online} computer opponents online</p>}
+        <p>Pick a game. Find an opponent. Play together.</p>
       </section>
       <section className="games" aria-label="Choose a game">
         {ids.map((g) => {
-          const count = view?.active[g]
+          const count = activePlayers(view, g)
           return (
             <button key={g} className={'card ' + g} onClick={() => choose(g)}>
               <span className="picture">
@@ -138,9 +137,7 @@ function Home({ view, choose, show }: { view?: View; choose: (g: Game) => void; 
                   <strong>{catalog[g].name}</strong>
                   <small>
                     <span className={'dot ' + (count ? '' : 'quiet')} />
-                    {view?.practice?.online
-                      ? `${count ?? 0} people · ${view.practice.active[g]} practice`
-                      : `${count?.toLocaleString() ?? '–'} ${count === 1 ? 'active player' : 'active players'}`}
+                    {`${count?.toLocaleString() ?? '–'} ${count === 1 ? 'active player' : 'active players'}`}
                   </small>
                 </span>
                 <span className="play">
@@ -219,9 +216,6 @@ function Waiting({
             : active + ' active ' + (active === 1 ? 'player' : 'players')}{' '}
           · {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
         </div>
-        {!!view?.practice?.online && (
-          <small className="estimate">Human matches first · computer fallback available</small>
-        )}
         {view?.typicalWait !== undefined && (
           <small className="estimate">
             Typical wait · {view.typicalWait < 5 ? 'under 5s' : 'about ' + view.typicalWait + 's'}
@@ -288,7 +282,7 @@ function Chat({
       <div ref={log} className="messages" role="log" aria-label="Messages">
         <p className="match-text">
           You matched with <b>{r.names[other(r.me)]}</b>.<br />
-          {r.computer ? 'Computer opponent · game-only chat' : 'Say hello!'}
+          Say hello!
         </p>
         {r.messages.map((m, i) => (
           <div key={m.at + '-' + i} className={'message ' + (r.me === m.from ? 'mine' : 'theirs')}>
@@ -378,12 +372,10 @@ function Chat({
         </button>
       </form>
       <div className="safety-actions">
-        {!r.computer && (
-          <button disabled={r.reported} onClick={() => show('report')}>
-            <Flag />
-            {r.reported ? 'Reported' : 'Report'}
-          </button>
-        )}
+        <button disabled={r.reported} onClick={() => show('report')}>
+          <Flag />
+          {r.reported ? 'Reported' : 'Report'}
+        </button>
         <button onClick={() => show('block')}>
           <Ban />
           Block
@@ -498,7 +490,7 @@ function Room({ r, send, show, offset }: { r: RoomView; send: Send; show: Show; 
                 <div>
                   <strong>
                     {r.names[side]}
-                    {i === 0 ? ' (you)' : r.computer ? ' (computer)' : ''}
+                    {i === 0 && ' (you)'}
                   </strong>
                   <small>
                     {i === 1 && r.left
@@ -729,7 +721,7 @@ export default function App() {
                   ? 'cheer'
                   : queue || choice
                     ? 'search'
-                    : view?.online === 1
+                    : onlinePlayers(view) === 1
                       ? 'sleep'
                       : 'idle'
             }
@@ -740,7 +732,7 @@ export default function App() {
           <div className="total" role="status">
             <span className={'dot ' + (online ? '' : 'quiet')} />
             {online
-              ? view?.online.toLocaleString() + ' online'
+              ? onlinePlayers(view).toLocaleString() + ' online'
               : view
                 ? 'Reconnecting'
                 : 'Connecting'}
@@ -786,7 +778,7 @@ export default function App() {
             setChoice(undefined)
             if (online) send({ type: 'cancel' })
           }}
-          active={view?.active[(queue || choice)!] ?? 0}
+          active={activePlayers(view, (queue || choice)!) ?? 0}
         />
       ) : (
         <Home
