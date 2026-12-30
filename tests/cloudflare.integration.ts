@@ -9,7 +9,7 @@ import { unstable_dev } from 'wrangler'
 import { client, exerciseGames } from './players.ts'
 import { reasons } from '../play/catalog.ts'
 
-async function start(persistTo: string) {
+async function start(persistTo: string, computers = 0) {
   const worker = await unstable_dev('cloudflare/index.ts', {
     config: 'wrangler.jsonc',
     local: true,
@@ -18,6 +18,7 @@ async function start(persistTo: string) {
     inspectorPort: 0,
     persistTo,
     logLevel: 'error',
+    vars: { BOT_PLAYERS: String(computers) },
     experimental: { disableExperimentalWarning: true, watch: false, disableDevRegistry: true },
   })
   return { origin: 'http://' + worker.address + ':' + worker.port, stop: () => worker.stop() }
@@ -129,4 +130,25 @@ test('Idle seats, large drawings and the reconnect deadline survive quiet period
   assert.equal(v.active.four, 2)
   waiting.s.close()
   back.s.close()
+})
+
+test('Cloudflare practice matchmaking makes moves and preserves the room on reconnect', async (t) => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'twoplayers-cf-bots-'))
+  const worker = await start(dir, 24)
+  t.after(async () => {
+    await worker.stop()
+    rmSync(dir, { force: true, recursive: true })
+  })
+  const a = client(worker.origin)
+  await a.wait((v) => v.online === 1 && v.practice?.online === 24)
+  a.push({ type: 'join', game: 'rps' })
+  const matched = await a.wait((v) => v.room?.computer === true, 9000)
+  assert.equal(matched.room?.messages[0].text, 'hi')
+  await a.wait((v) => v.room?.state.kind === 'rps' && v.room.state.picks[1 - v.room.me] === -1, 5000)
+  a.s.close()
+  const b = client(worker.origin, a.identity)
+  await b.wait((v) => v.room?.id === matched.room?.id && v.room?.present === true)
+  b.push({ type: 'move', move: { choice: 0 } })
+  await b.wait((v) => v.room?.state.kind === 'rps' && v.room.state.hands === 1)
+  b.s.close()
 })

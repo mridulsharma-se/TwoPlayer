@@ -5,7 +5,8 @@ import { mkdirSync, statSync, createReadStream } from 'node:fs'
 import { resolve, extname, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { WebSocketServer, WebSocket } from 'ws'
-import { act, connect, counts, empty, sweep, view } from './arena.ts'
+import { act, advanceBots, connect, counts, empty, sweep, view } from './arena.ts'
+import { botCount } from './bots.ts'
 import { encoder, partner, saveModeration } from './transport.ts'
 import { sessionPattern } from '../play/catalog.ts'
 import type { Command, View } from '../play/catalog.ts'
@@ -20,7 +21,7 @@ const mime: Record<string, string> = {
   '.png': 'image/png',
 }
 
-export function createApp(dataDir = process.env.DATA_DIR || 'data', root = resolve('dist')) {
+export function createApp(dataDir = process.env.DATA_DIR || 'data', root = resolve('dist'), computers = botCount(process.env.BOT_PLAYERS)) {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 })
   const db = new DatabaseSync(resolve(dataDir, 'moderation.sqlite'))
   db.exec(
@@ -28,7 +29,7 @@ export function createApp(dataDir = process.env.DATA_DIR || 'data', root = resol
   )
   const addReport = db.prepare('INSERT INTO reports VALUES(?,?,?)')
   const addBlock = db.prepare('INSERT OR IGNORE INTO blocks VALUES(?,?)')
-  const l = empty()
+  const l = empty(computers)
   for (const rec of db.prepare('SELECT * FROM blocks').all()) {
     const list = (l.blocks[String(rec.owner)] ??= [])
     list.push(String(rec.target))
@@ -161,6 +162,7 @@ export function createApp(dataDir = process.env.DATA_DIR || 'data', root = resol
         if (old) old.close(4001, 'Session opened elsewhere')
         clients.set(id, socket)
         connect(l, id, hash(message.device), now)
+        if (clients.size === 1) advanceBots(l, now)
         push(id, undefined, partner(l, id))
         return
       }
@@ -207,6 +209,10 @@ export function createApp(dataDir = process.env.DATA_DIR || 'data', root = resol
       }
     }
     if (sweep(l, now)) push(undefined, undefined, undefined, true)
+    const changed = advanceBots(l, now)
+    for (const id of changed) push(id)
+    // Ambient rooms can finish or start without changing a human's private view.
+    push()
   }, 1000)
   function stop() {
     clearInterval(interval)

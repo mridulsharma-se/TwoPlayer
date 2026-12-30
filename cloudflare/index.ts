@@ -1,13 +1,15 @@
 import { DurableObject } from 'cloudflare:workers'
 import { sessionPattern } from '../play/catalog.ts'
 import type { Command } from '../play/catalog.ts'
-import { act, connect, counts, empty, grace, sweep, view } from '../server/arena.ts'
+import { act, advanceBots, connect, counts, empty, grace, initBots, sweep, view } from '../server/arena.ts'
+import { botCount } from '../server/bots.ts'
 import { encoder, partner, saveModeration } from '../server/transport.ts'
 import { Sessions } from './sessions.ts'
 
 interface Env {
   LOBBY: DurableObjectNamespace<GameLobby>
   MAX_CONNECTIONS: string
+  BOT_PLAYERS?: string
 }
 
 export default {
@@ -34,7 +36,7 @@ async function digest(value: string) {
 type Client = { id: string; start: number; events: number; handshake?: number }
 
 export class GameLobby extends DurableObject<Env> {
-  private readonly arena = empty()
+  private readonly arena = empty(botCount(this.env.BOT_PLAYERS))
   private readonly sockets = new Map<string, WebSocket>()
   private readonly clients = new WeakMap<WebSocket, Client>()
   private readonly rates = new Map<string, { start: number; count: number }>()
@@ -65,8 +67,10 @@ export class GameLobby extends DurableObject<Env> {
       this.clients.set(ws, { id, start: Date.now(), events: 0 })
       this.sockets.set(id, ws)
     }
+    initBots(this.arena, Date.now())
     this.sessions.clean(this.arena)
     this.totals = counts(this.arena, Date.now())
+    if (this.sockets.size && this.arena.botCount) this.at(Date.now() + 1000)
   }
 
   private loadBlocks(device: string) {
@@ -140,7 +144,8 @@ export class GameLobby extends DurableObject<Env> {
         this.loadBlocks(device)
         const p = connect(l, id, device, now)
         p.managed = true
-        this.update([id, partner(l, id)], now)
+        const changed = advanceBots(l, now)
+        this.update([id, partner(l, id), ...changed], now)
       })
       return
     }
@@ -194,6 +199,7 @@ export class GameLobby extends DurableObject<Env> {
   private update(targets: (string | undefined)[], now: number, notice?: string) {
     const l = this.arena
     const totals = counts(l, now)
+    if (this.sockets.size && l.botCount) this.at(now + 1000)
     // A burst of joins should cause one counts-only update for bystanders.
     if (!this.broadcast && JSON.stringify(totals) !== JSON.stringify(this.totals)) {
       this.broadcast = setTimeout(() => {
@@ -215,7 +221,7 @@ export class GameLobby extends DurableObject<Env> {
       const s = screen.room?.state
       if (s?.kind === 'draw' && !screen.room?.left && !s.result) this.at(s.until)
     }
-    this.sessions.schedule(l, this.sockets, affected)
+    if (affected.size) this.sessions.schedule(l, this.sockets, affected)
   }
 
   // No heartbeat loop. A single one-shot timer handles the closest typing,
@@ -261,6 +267,9 @@ export class GameLobby extends DurableObject<Env> {
       const current = new Set(Object.values(l.players).map((p) => p.device))
       for (const device in l.blocks) if (!current.has(device)) delete l.blocks[device]
     }
-    if (changed || affected.size) this.update([...affected], now)
+    for (const id of advanceBots(l, now)) affected.add(id)
+    if (changed || affected.size || (this.sockets.size && l.botCount))
+      this.update([...affected], now)
+
   }
 }

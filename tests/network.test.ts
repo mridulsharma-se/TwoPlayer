@@ -11,7 +11,7 @@ import { client, exerciseGames } from './players.ts'
 
 test('Actual sockets can join each game, play, chat, rematch, reconnect and leave privately', async (t) => {
   const dir = mkdtempSync(resolve(tmpdir(), 'twoplayers-'))
-  const app = createApp(dir)
+  const app = createApp(dir, undefined, 0)
   t.after(() => {
     app.stop()
     rmSync(dir, { force: true, recursive: true })
@@ -26,7 +26,7 @@ test('Actual sockets can join each game, play, chat, rematch, reconnect and leav
 
 test('Reports and blocks persist in SQLite across instance restarts', async (t) => {
   const dir = mkdtempSync(resolve(tmpdir(), 'twoplayers-'))
-  let app = createApp(dir)
+  let app = createApp(dir, undefined, 0)
   t.after(() => {
     app.stop()
     rmSync(dir, { force: true, recursive: true })
@@ -55,7 +55,7 @@ test('Reports and blocks persist in SQLite across instance restarts', async (t) 
   assert.equal(JSON.parse(String(rows[0].entry)).reason, reasons[0])
   assert(!JSON.stringify(rows).includes(a.identity.device))
   db.close()
-  app = createApp(dir)
+  app = createApp(dir, undefined, 0)
   const next = await host()
   const c = client(next, a.identity),
     d = client(next, b.identity)
@@ -63,4 +63,28 @@ test('Reports and blocks persist in SQLite across instance restarts', async (t) 
   for (const p of [c, d]) p.push({ type: 'join', game: 'chess' })
   await c.wait((v) => v.waiting.chess === 2)
   assert(c.events.every((v) => !v.room))
+})
+
+test('a lone WebSocket visitor gets a practice opponent that actually plays', async (t) => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'twoplayers-bots-'))
+  const app = createApp(dir, undefined, 24)
+  t.after(() => {
+    app.stop()
+    rmSync(dir, { force: true, recursive: true })
+  })
+  app.http.listen(0, '127.0.0.1')
+  await once(app.http, 'listening')
+  const address = app.http.address()
+  assert(address && typeof address !== 'string')
+  const a = client('http://127.0.0.1:' + address.port)
+  await a.wait((v) => v.online === 1 && v.practice?.online === 24)
+  a.push({ type: 'join', game: 'rps' })
+  const matched = await a.wait((v) => v.room?.computer === true, 9000)
+  assert.equal(matched.room?.messages[0].text, 'hi')
+  await a.wait((v) => v.room?.state.kind === 'rps' && v.room.state.picks[1 - v.room.me] === -1, 5000)
+  a.push({ type: 'move', move: { choice: 0 } })
+  await a.wait((v) => v.room?.state.kind === 'rps' && v.room.state.hands === 1)
+  a.push({ type: 'leave' })
+  await a.wait((v) => !v.room)
+  a.s.close()
 })

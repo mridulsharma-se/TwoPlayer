@@ -86,7 +86,7 @@ export const reasons = [
   'Cheating',
   'Other unsafe behavior',
 ]
-export type Counts = { online: number; active: Record<Game, number>; waiting: Record<Game, number> }
+export type Counts = { online: number; active: Record<Game, number>; waiting: Record<Game, number>; practice?: { online: number; active: Record<Game, number> } }
 export const other = (side: Side): Side => (side === 0 ? 1 : 0)
 export type Outcome = { winner: Side | 'both' | 'none' | 'tie'; detail: string }
 export type Base = { result?: Outcome; turn: Side }
@@ -121,6 +121,7 @@ export type Draw = Base & {
   points: number
   hints: number
   swapped: boolean
+  practice?: boolean
   reveal?: boolean
   first?: { word: string; earned: number }
 }
@@ -138,6 +139,7 @@ export type RoomView = {
   round: number
   me: Side
   names: Pair<string>
+  computer?: boolean
   present: boolean
   left: boolean
   messages: Message[]
