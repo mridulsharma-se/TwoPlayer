@@ -4,7 +4,7 @@ import { boxEdges, other, palette } from '../play/catalog.ts'
 import type { Game, State, Side, Line, Pair, Grid, Move, Draw } from '../play/catalog.ts'
 
 const words =
-  'apple rocket anchor banana flower cactus guitar umbrella camera castle key mouse pencil balloon butterfly snake clock fish robot pizza cupcake snowman mountain bicycle rainbow elephant turtle dolphin octopus tent mushroom whale tree bird crown scissors football pineapple volcano watermelon sunglasses candle ladder train star shark frog spoon carrot spider dragon house cloud helicopter window'.split(
+  'apple rocket anchor banana flower cactus guitar umbrella camera castle key mouse pencil balloon butterfly snake clock fish robot pizza cupcake snowman mountain bicycle rainbow elephant turtle dolphin octopus tent mushroom whale tree bird crown scissors football pineapple volcano watermelon sunglasses candle ladder train star shark frog spoon carrot spider dragon house cloud helicopter window telescope lighthouse skateboard headphones sailboat teapot suitcase penguin waterfall binoculars violin windmill carousel raccoon lantern toothbrush snowflake popcorn hourglass'.split(
     ' ',
   )
 const texts = [
@@ -14,6 +14,19 @@ const texts = [
   'It took three cups of coffee and a very long walk to decide on a name for the cat. In the end we called him Bean.',
   'The sky turned pink as the boat left the shore. A cool breeze carried the sound of music from the town behind us.',
   'At the end of the road there was a tiny shop full of books, old maps, and stories that nobody had heard in years.',
+  'The library was almost empty at closing time. One reading lamp flickered, and someone had left a note beside the last book.',
+  'A paper airplane flew over the table, missed the bin, and landed perfectly on a stack of unfinished homework.',
+  'The town\'s old clock stopped at noon, but nobody noticed until the shopkeeper opened the door for lunch.',
+  'During the storm, the lights went out. We found two candles, a pack of cards, and a reason to put our phones away.',
+  'The first snow of the year arrived quietly, covering the rooftops before anyone had time to look out the window.',
+  'Sometimes the best shortcut is the longer path. Follow the river, turn at the bridge, and look for the red gate.',
+  'A small notebook can hold a surprising number of ideas. Write the strange ones down before they disappear.',
+  'The bus was late, the coffee was cold, and the morning had barely begun. Somehow, everything worked out.',
+  'Outside the cafe, a curious dog watched people pass by. Its owner had ordered two sandwiches and a cup of tea.',
+  'Before the final round, we shook hands and checked the board. One careful move was worth more than five rushed ones.',
+  'The map showed three routes through the hills. We chose the one with the most trees and the fewest cars.',
+  'The old radio played a crackly song as rain tapped on the window. Nobody felt like changing the station.',
+  'At sunrise, the city looked like a place we had never visited. Quiet streets and golden windows made everything feel new.',
 ]
 export function pick<T>(xs: T[]): T {
   return xs[Math.floor(Math.random() * xs.length)]

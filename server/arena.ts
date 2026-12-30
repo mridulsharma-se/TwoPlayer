@@ -25,6 +25,8 @@ type Player = {
   idleUntil?: number
   guessKey?: string
   guesses?: string[]
+  rpsHistory?: number[]
+  rpsSeen?: string
 }
 type Room = {
   id: string
@@ -43,6 +45,7 @@ type Room = {
   botReplies?: string[]
   lastBotReplyAt?: number
   botRematchAt?: number
+  botSkillOffset?: number
 }
 export type Arena = {
   botCount?: number
@@ -251,6 +254,8 @@ function pairRoom(l: Arena, id: string, opponent: string, game: Game, now: numbe
       delete player.idleUntil
       delete player.guessKey
       delete player.guesses
+      delete player.rpsHistory
+      delete player.rpsSeen
     }
   }
 }
@@ -430,6 +435,13 @@ export function act(l: Arena, id: string, cmd: Command, now: number): Effects {
     r.rematch[me] = true
     if (!isBot(id) && isBot(r.players[them])) r.botRematchAt ??= now + 4000
     if (r.rematch[them]) {
+      // Keep the same opponent's style but gently adjust its challenge on
+      // repeated human wins/losses. Cooperative draws and ties are unchanged.
+      const human = r.players.findIndex((key) => !isBot(key))
+      if (human >= 0 && r.players.some(isBot) && typeof r.state.result.winner === 'number') {
+        const adjustment = r.state.result.winner === human ? 0.09 : -0.04
+        r.botSkillOffset = Math.max(-0.15, Math.min(0.24, (r.botSkillOffset ?? 0) + adjustment))
+      }
       r.round++
       delete r.botRematchAt
       r.rematch = [false, false]
@@ -633,7 +645,17 @@ export function advanceBots(l: Arena, now: number): Set<string> {
     if (r.state.result || now < (p.botAt ?? 0)) continue
     p.botAt = now + thinkTime(r.game, id)
     const state = visibleState(r.state, me)
-    const move = botMove(state, me, now, 30 + (Number(id.slice(botPrefix.length)) % 6) * 6, botSkill(id))
+    const seed = Number(id.slice(botPrefix.length))
+    if (state.kind === 'rps' && state.last && state.hands) {
+      const key = r.id + '/' + r.round + '/' + state.hands
+      if (p.rpsSeen !== key) {
+        p.rpsSeen = key
+        p.rpsHistory = [...(p.rpsHistory ?? []).slice(-7), state.last[other(me)]]
+      }
+    }
+    const skill = Math.max(0.45, Math.min(0.98, botSkill(id) + (r.botSkillOffset ?? 0)))
+    const speed = 38 + (seed % 8) * 7 + Math.round((r.botSkillOffset ?? 0) * 30)
+    const move = botMove(state, me, now, speed, skill, seed, p.rpsHistory, isBot(peer))
     if (move) {
       if (play(r.state, me, move, now) && !isBot(peer)) affected.add(peer)
     } else if (state.kind === 'draw' && state.turn !== me && !state.reveal && !r.botReply) {
@@ -642,7 +664,7 @@ export function advanceBots(l: Arena, now: number): Set<string> {
         p.guessKey = key
         p.guesses = []
       }
-      const guess = botGuess(state, me, p.guesses ?? [])
+      const guess = botGuess(state, me, p.guesses ?? [], skill)
       if (guess) {
         (p.guesses ??= []).push(guess)
         act(l, id, { ...ctx, type: 'chat', text: guess }, now)
