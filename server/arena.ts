@@ -2,6 +2,7 @@ import { ids, isGame, other, reasons } from '../play/catalog.ts'
 import type { Command, Counts, Game, Message, Pair, Side, State, View } from '../play/catalog.ts'
 import { createGame, finishSketch, pick, play, tick, visibleState } from './games.ts'
 import { botGuess, botMove, botName, botPrefix, fallbackDelay, isBot, thinkTime } from './bots.ts'
+import { chooseReply, makePendingReply, type PendingReply } from './botChat.ts'
 
 type Player = {
   device: string
@@ -36,6 +37,10 @@ type Room = {
   reported: Pair<boolean>
   left: boolean
   retireAt?: number
+  botReply?: PendingReply
+  botReplies?: string[]
+  lastBotReplyAt?: number
+  botRematchAt?: number
 }
 export type Arena = {
   botCount?: number
@@ -405,13 +410,21 @@ export function act(l: Arena, id: string, cmd: Command, now: number): Effects {
     p.recent = [...p.recent.slice(-2), normalized]
     r.messages.push({ from: me, text, at: now })
     if (r.messages.length > 80) r.messages.shift()
+    if (!isBot(id) && isBot(r.players[them]) && !answer && !r.botReply?.due &&
+        (r.botReplies?.length ?? 0) < 30) {
+      const reply = chooseReply(text, r.botReplies ?? [])
+      // Coalesce quick messages until typing starts; do not interrupt a reply.
+      if (reply && clean(reply)) r.botReply = makePendingReply(reply, now, r.lastBotReplyAt)
+    }
     return {}
   }
   if (cmd.round !== r.round) return {}
   if (cmd.type === 'rematch' && r.state.result) {
     r.rematch[me] = true
+    if (!isBot(id) && isBot(r.players[them])) r.botRematchAt ??= now + 4000
     if (r.rematch[them]) {
       r.round++
+      delete r.botRematchAt
       r.rematch = [false, false]
       r.players.reverse()
       r.names.reverse()
@@ -510,24 +523,43 @@ export function advanceBots(l: Arena, now: number): Set<string> {
 
   for (const [id, p] of bots) {
     const r = p.room && l.rooms[p.room]
-    if (!r || r.left || now < (p.botAt ?? 0)) continue
+    if (!r || r.left) continue
     const me: Side = r.players[0] === id ? 0 : 1
     const peer = r.players[other(me)]
     if (!isBot(peer) && (!l.players[peer] || !online(l.players[peer], now))) continue
     const ctx = { room: r.id, round: r.round }
-    p.botAt = now + thinkTime()
-    if (r.state.result) {
-      if (!isBot(peer) && r.rematch[other(me)] && !r.rematch[me]) {
+    if (!isBot(peer)) {
+      const reply = r.botReply
+      if (reply && now >= reply.start) {
+        if (reply.due === undefined) {
+          reply.due = now + reply.duration
+          p.typingUntil = reply.due
+          affected.add(peer)
+        } else if (now >= reply.due) {
+          r.messages.push({ from: me, text: reply.text, at: now })
+          if (r.messages.length > 80) r.messages.shift()
+          const used = (r.botReplies ??= [])
+          used.push(reply.text)
+          r.lastBotReplyAt = now
+          delete r.botReply
+          p.typingUntil = 0
+          affected.add(peer)
+        }
+      }
+      if (r.state.result && r.rematch[other(me)] && !r.rematch[me] &&
+          now >= (r.botRematchAt ?? Infinity)) {
         act(l, id, { ...ctx, type: 'rematch' }, now)
         affected.add(peer)
+        continue
       }
-      continue
     }
+    if (r.state.result || now < (p.botAt ?? 0)) continue
+    p.botAt = now + thinkTime()
     const state = visibleState(r.state, me)
     const move = botMove(state, me, now, 30 + (Number(id.slice(botPrefix.length)) % 6) * 6)
     if (move) {
       if (play(r.state, me, move, now) && !isBot(peer)) affected.add(peer)
-    } else if (state.kind === 'draw' && state.turn !== me && !state.reveal) {
+    } else if (state.kind === 'draw' && state.turn !== me && !state.reveal && !r.botReply) {
       const key = r.id + '/' + r.round + '/' + state.turn
       if (p.guessKey !== key) {
         p.guessKey = key
