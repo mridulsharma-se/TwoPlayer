@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { empty, connect, advanceBots, counts } from '../server/arena.ts'
 import { activePlayers, onlinePlayers } from '../play/presence.ts'
 import { ids } from '../play/catalog.ts'
+import { poolTarget } from '../server/population.ts'
 
 test('player-facing totals combine actual human and automated game seats', () => {
   const l = empty(24)
@@ -10,8 +11,9 @@ test('player-facing totals combine actual human and automated game seats', () =>
   advanceBots(l, 100)
   const c = counts(l, 100)
   assert.equal(c.online, 1)
-  assert.equal(onlinePlayers(c), 25)
-  assert.equal(ids.reduce((sum, g) => sum + (activePlayers(c, g) ?? 0), 0), 24)
+  const target = poolTarget(24, 1, 0, 100)
+  assert.equal(onlinePlayers(c), 1 + target)
+  assert.equal(ids.reduce((sum, g) => sum + (activePlayers(c, g) ?? 0), 0), Math.floor(target / 2) * 2)
   for (const game of ids) assert((activePlayers(c, game) ?? 0) >= 2)
 })
 

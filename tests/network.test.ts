@@ -77,7 +77,7 @@ test('a lone WebSocket visitor gets a practice opponent that actually plays', as
   const address = app.http.address()
   assert(address && typeof address !== 'string')
   const a = client('http://127.0.0.1:' + address.port)
-  await a.wait((v) => v.online === 1 && v.practice?.online === 24)
+  await a.wait((v) => v.online === 1 && (v.practice?.online ?? 0) >= 16 && (v.practice?.online ?? 0) <= 24)
   a.push({ type: 'join', game: 'rps' })
   const matched = await a.wait((v) => v.room?.computer === true, 9000)
   assert.equal(matched.room?.messages[0].text, 'hi')

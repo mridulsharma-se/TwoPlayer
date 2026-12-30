@@ -1,8 +1,9 @@
 import { ids, isGame, other, reasons } from '../play/catalog.ts'
 import type { Command, Counts, Game, Message, Pair, Side, State, View } from '../play/catalog.ts'
 import { createGame, finishSketch, pick, play, tick, visibleState } from './games.ts'
-import { botGuess, botMove, botName, botPrefix, fallbackDelay, isBot, thinkTime } from './bots.ts'
+import { botGuess, botMove, botName, botPrefix, botSkill, isBot, thinkTime } from './bots.ts'
 import { chooseReply, makePendingReply, type PendingReply } from './botChat.ts'
+import { humanSearchDelay, poolInterval, poolStep, poolTarget } from './population.ts'
 
 type Player = {
   device: string
@@ -21,6 +22,7 @@ type Player = {
   moves: number[]
   typingUntil: number
   botAt?: number
+  idleUntil?: number
   guessKey?: string
   guesses?: string[]
 }
@@ -44,7 +46,7 @@ type Room = {
 }
 export type Arena = {
   botCount?: number
-  botGame?: number
+  botResizeAt?: number
   waits?: Partial<Record<Game | 'any', { at: number; seconds: number }[]>>
   players: Record<string, Player>
   rooms: Record<string, Room>
@@ -194,7 +196,11 @@ function match(l: Arena, id: string, now: number) {
     )
   })
   if (!options.length) return
-  const opponent = pick(options)
+  // Prefer an exact game match over flexible queues; within that group
+  // let the longest-waiting eligible player go first.
+  const exact = options.filter((key) => l.players[key].queue === preferred)
+  const candidates = exact.length ? exact : options
+  const opponent = candidates.sort((a, b) => (l.players[a].since ?? now) - (l.players[b].since ?? now))[0]
   const peer = l.players[opponent]
   const game = p.flexible ? peer.queue! : preferred
   // One observation per match: the player who was already waiting.
@@ -241,7 +247,8 @@ function pairRoom(l: Arena, id: string, opponent: string, game: Game, now: numbe
     player.recent = []
     player.typingUntil = 0
     if (isBot(key)) {
-      player.botAt = now + thinkTime()
+      player.botAt = now + thinkTime(game, key)
+      delete player.idleUntil
       delete player.guessKey
       delete player.guesses
     }
@@ -431,7 +438,10 @@ export function act(l: Arena, id: string, cmd: Command, now: number): Effects {
       r.devices.reverse()
       r.reported.reverse()
       for (const m of r.messages) m.from = other(m.from)
-      for (const key of r.players) l.players[key].recent = []
+      for (const key of r.players) {
+        l.players[key].recent = []
+        if (isBot(key)) l.players[key].botAt = now + thinkTime(r.game, key)
+      }
       r.state = createGame(r.game, now, r.players.some(isBot))
     }
   } else if (cmd.type === 'resign' && !r.state.result) {
@@ -439,8 +449,17 @@ export function act(l: Arena, id: string, cmd: Command, now: number): Effects {
   } else if (cmd.type === 'move' && !r.state.result) {
     if (!allowed(p.moves, now, 45, 1000)) return { notice: 'Too many moves. Wait a second.' }
     const s = r.state
-    if (!play(s, me, cmd.move, now) && s.kind !== 'type' && s.kind !== 'draw')
+    const moved = play(s, me, cmd.move, now)
+    if (!moved && s.kind !== 'type' && s.kind !== 'draw')
       return { notice: 'That move isn’t available.' }
+    // A turn-taking opponent should start thinking when the human finishes
+    // their move, not act instantly because its previous timer has elapsed.
+    const peer = r.players[them]
+    if (moved && !isBot(id) && isBot(peer) && !s.result && s.turn === them &&
+        (s.kind === 'chess' || s.kind === 'tic' || s.kind === 'four' || s.kind === 'dots' ||
+          (s.kind === 'ships' && s.ready.every(Boolean)))) {
+      l.players[peer].botAt = now + thinkTime(r.game, peer)
+    }
   }
   return {}
 }
@@ -452,19 +471,15 @@ function restoreBot(l: Arena, id: string, now: number) {
   return p
 }
 
-/** Restore seats from saved human room attachments and seed the shared pool. */
+/** Restore only occupied seats from saved human room attachments. */
 export function initBots(l: Arena, now: number) {
-  for (let i = 0; i < (l.botCount ?? 0); i++) {
-    const id = botPrefix + i
-    if (!l.players[id]) restoreBot(l, id, now)
-  }
   for (const r of Object.values(l.rooms)) {
     if (r.left) continue
     for (const id of r.players) {
       if (!isBot(id)) continue
       const p = l.players[id] ?? restoreBot(l, id, now)
       p.room = r.id
-      p.botAt ??= now + thinkTime()
+      p.botAt ??= now + thinkTime(r.game, id)
     }
   }
 }
@@ -474,10 +489,65 @@ function ambient(l: Arena, p: Player) {
   return !!r && r.players.every(isBot)
 }
 
+function botEntries(l: Arena) {
+  return Object.entries(l.players).filter(([id]) => isBot(id))
+}
+
+function newBot(l: Arena, now: number, forPlayer?: Player) {
+  const cap = l.botCount ?? 0
+  if (botEntries(l).length >= cap) return
+  const ids = Array.from({ length: cap }, (_, i) => botPrefix + i).filter((id) => {
+    if (l.players[id]) return false
+    return !forPlayer || (forPlayer.avoid !== id && !l.blocks[forPlayer.device]?.includes(id) &&
+      !l.blocks[id]?.includes(forPlayer.device))
+  })
+  if (!ids.length) return
+  const id = pick(ids)
+  restoreBot(l, id, now)
+  return id
+}
+
+function releaseAmbient(l: Arena, id: string, now: number) {
+  const r = l.players[id]?.room && l.rooms[l.players[id].room!]
+  const seats = r ? [...r.players] : [id]
+  if (r) leave(l, id)
+  for (const key of seats) {
+    const p = l.players[key]
+    if (p && isBot(key)) p.idleUntil = now + 2000 + Math.floor(Math.random() * 6500)
+  }
+}
+
+// Retire only free seats or computer-only matches. Human rooms and their
+// reconnect grace periods must survive a changing pool or a traffic burst.
+function resizePool(l: Arena, now: number, target: number) {
+  if (l.botResizeAt !== undefined && now < l.botResizeAt) return
+  const initial = l.botResizeAt === undefined
+  l.botResizeAt = now + poolInterval
+  const current = botEntries(l).length
+  const budget = initial ? Math.abs(target - current) : Math.min(poolStep, Math.abs(target - current))
+  if (target > current) {
+    for (let i = 0; i < budget; i++) if (!newBot(l, now)) break
+  } else {
+    for (let i = 0; i < budget; i++) {
+      const candidates = botEntries(l).filter(([, p]) => !p.room || ambient(l, p))
+      if (!candidates.length) break
+      const free = candidates.filter(([, p]) => !p.room)
+      const [id] = pick(free.length ? free : candidates)
+      if (l.players[id].room) releaseAmbient(l, id, now)
+      delete l.players[id]
+    }
+  }
+}
+
+function pickAmbientGame(l: Arena, now: number) {
+  const totals = counts(l, now)
+  const size = (g: Game) => totals.active[g] + totals.practice!.active[g]
+  const least = Math.min(...ids.map(size))
+  return pick(ids.filter((g) => size(g) === least))
+}
+
 /**
- * Advance real server-side games, not fabricated counts. Human queues get
- * first refusal; only then can a waiting visitor take an available practice
- * seat (including a seat reclaimed from a computer-versus-computer room).
+ * Human-first matching, adaptive capacity and real server-side games.
  * Return human IDs whose private views actually changed.
  */
 export function advanceBots(l: Arena, now: number): Set<string> {
@@ -485,40 +555,47 @@ export function advanceBots(l: Arena, now: number): Set<string> {
   if (!l.botCount && !Object.keys(l.players).some(isBot)) return affected
   initBots(l, now)
   const humans = Object.entries(l.players).filter(([id, p]) => !isBot(id) && online(p, now))
-  // Do not consume background CPU while nobody is connected.
   if (!humans.length) return affected
-  const bots = Object.entries(l.players).filter(([id]) => isBot(id))
-  for (const [id, p] of humans) {
+  const totals = counts(l, now)
+  const active = Object.values(totals.active).reduce((sum, n) => sum + n, 0)
+  resizePool(l, now, poolTarget(l.botCount ?? 0, humans.length, active, now))
+
+  // Complete all available human matches before considering any fallback.
+  const waiting = humans.filter(([, p]) => p.queue)
+    .sort(([, a], [, b]) => (a.since ?? now) - (b.since ?? now))
+  for (const [id, p] of waiting) {
     if (!p.queue) continue
-    // Match eligible humans before even considering a computer.
     match(l, id, now)
-    if (p.room) {
-      const r = l.rooms[p.room]
-      for (const key of r.players) affected.add(key)
-      continue
-    }
-    if (!p.queue || now - (p.since ?? now) < fallbackDelay || !l.botCount) continue
-    const options = bots.filter(([, b]) => (!b.room || ambient(l, b)) && common(p, b, l.blocks))
+    if (p.room) for (const key of l.rooms[p.room].players) affected.add(key)
+  }
+  for (const [id, p] of waiting) {
+    if (!p.queue || now - (p.since ?? now) < humanSearchDelay(humans.length) || !l.botCount) continue
+    const options = botEntries(l).filter(([, b]) => (!b.room || ambient(l, b)) && common(p, b, l.blocks))
     const preferred = options.filter(([, b]) => !b.room || l.rooms[b.room]?.game === p.queue)
-    const choice = (preferred.length ? preferred : options)
-    if (!choice.length) continue
-    const [opponent, bot] = pick(choice)
-    if (bot.room) leave(l, opponent)
+    const choice = preferred.length ? preferred : options
+    // A busy lobby may have tapered to zero. Provision a single seat only
+    // for an unmatched visitor, never beyond the configured capacity.
+    const opponent = choice.length ? pick(choice)[0] : newBot(l, now, p)
+    if (!opponent) continue
+    if (l.players[opponent].room) releaseAmbient(l, opponent, now)
     pairRoom(l, id, opponent, p.queue, now)
     affected.add(id)
   }
 
   for (const r of Object.values(l.rooms)) {
     if (r.left || !r.players.every(isBot) || !r.state.result) continue
-    r.retireAt ??= now + 4000
-    if (now >= r.retireAt) leave(l, r.players[0])
+    r.retireAt ??= now + 3000 + Math.floor(Math.random() * 4500)
+    if (now >= r.retireAt) releaseAmbient(l, r.players[0], now)
   }
 
-  const free = bots.filter(([, p]) => !p.room).map(([id]) => id)
+  const bots = botEntries(l)
+  const free = bots.filter(([, p]) => !p.room && now >= (p.idleUntil ?? 0)).map(([id]) => id)
   while (free.length >= 2) {
-    const game = ids[(l.botGame ?? 0) % ids.length]
-    l.botGame = (l.botGame ?? 0) + 1
-    pairRoom(l, free.shift()!, free.shift()!, game, now)
+    const game = pickAmbientGame(l, now)
+    // Randomize which available seats pair together.
+    const first = free.splice(Math.floor(Math.random() * free.length), 1)[0]
+    const second = free.splice(Math.floor(Math.random() * free.length), 1)[0]
+    pairRoom(l, first, second, game, now)
   }
 
   for (const [id, p] of bots) {
@@ -554,9 +631,9 @@ export function advanceBots(l: Arena, now: number): Set<string> {
       }
     }
     if (r.state.result || now < (p.botAt ?? 0)) continue
-    p.botAt = now + thinkTime()
+    p.botAt = now + thinkTime(r.game, id)
     const state = visibleState(r.state, me)
-    const move = botMove(state, me, now, 30 + (Number(id.slice(botPrefix.length)) % 6) * 6)
+    const move = botMove(state, me, now, 30 + (Number(id.slice(botPrefix.length)) % 6) * 6, botSkill(id))
     if (move) {
       if (play(r.state, me, move, now) && !isBot(peer)) affected.add(peer)
     } else if (state.kind === 'draw' && state.turn !== me && !state.reveal && !r.botReply) {

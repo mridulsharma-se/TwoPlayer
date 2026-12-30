@@ -140,7 +140,7 @@ test('Cloudflare practice matchmaking makes moves and preserves the room on reco
     rmSync(dir, { force: true, recursive: true })
   })
   const a = client(worker.origin)
-  await a.wait((v) => v.online === 1 && v.practice?.online === 24)
+  await a.wait((v) => v.online === 1 && (v.practice?.online ?? 0) >= 16 && (v.practice?.online ?? 0) <= 24)
   a.push({ type: 'join', game: 'rps' })
   const matched = await a.wait((v) => v.room?.computer === true, 9000)
   assert.equal(matched.room?.messages[0].text, 'hi')

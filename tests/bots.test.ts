@@ -4,22 +4,23 @@ import { act, advanceBots, connect, counts, empty, grace, initBots, sweep, view 
 import { botMove, botGuess, fallbackDelay, isBot } from '../server/bots.ts'
 import { createGame, play, tick, visibleState } from '../server/games.ts'
 import { ids, other, type Side } from '../play/catalog.ts'
+import { poolTarget } from '../server/population.ts'
 
 const join = (l: ReturnType<typeof empty>, id: string, game: (typeof ids)[number], now: number) => {
   connect(l, id, 'device-' + id, now).managed = true
   act(l, id, { type: 'join', game }, now)
 }
-test('24 practice opponents run real games across all eight queues without inflating human presence', () => {
+test('adaptive practice opponents run real games across all eight queues without inflating human presence', () => {
   const l = empty(24)
   connect(l, 'a', 'device-a', 100).managed = true
   advanceBots(l, 100)
   const c = counts(l, 100)
   assert.equal(c.online, 1)
-  assert.equal(c.practice?.online, 24)
-  assert.equal(Object.keys(l.rooms).length, 12)
+  assert.equal(c.practice?.online, poolTarget(24, 1, 0, 100))
+  assert.equal(Object.keys(l.rooms).length, Math.floor(c.practice!.online / 2))
   assert.deepEqual(ids.map((g) => c.active[g]), Array(8).fill(0))
   for (const g of ids) assert(c.practice!.active[g] >= 2)
-  advanceBots(l, 3000)
+  advanceBots(l, 6000)
   assert(Object.values(l.rooms).some((r) => r.state.kind === 'chess' && r.state.history.length > 0 || r.state.kind === 'rps' && (r.state.hands > 0 || r.state.picks.some((x) => x !== null))))
 })
 
@@ -53,9 +54,9 @@ test('fallback plays, greets once, accepts rematch, returns its seat, and respec
   assert.equal(room.messages.length, 1)
   assert.equal(room.messages[0].text, 'hi')
   assert.equal(counts(l, 5200).online, 1)
-  advanceBots(l, 8000)
+  advanceBots(l, 8500)
   assert(room.state.kind === 'rps' && room.state.picks[other(me)] !== null)
-  act(l, 'a', { type: 'chat', text: 'explain quantum mechanics in detail', room: room.id }, 8100)
+  act(l, 'a', { type: 'chat', text: 'explain quantum mechanics in detail', room: room.id }, 8600)
   advanceBots(l, 11000)
   assert.equal(room.messages.length, 2)
   act(l, 'a', { type: 'resign', room: room.id, round: 1 }, 11100)
